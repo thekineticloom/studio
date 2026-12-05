@@ -22,7 +22,14 @@
 //    appId: "1:1234567890:web:abc123"
 //  };
 
-export const firebaseConfig = null;
+export const firebaseConfig = {
+  apiKey: "AIzaSyCdw4w3PmbWcbrzIdfHdscKeZ1IUBYs5wo",
+  authDomain: "kinetic-loom-studio.firebaseapp.com",
+  projectId: "kinetic-loom-studio",
+  storageBucket: "kinetic-loom-studio.firebasestorage.app",
+  messagingSenderId: "741459292225",
+  appId: "1:741459292225:web:8657f2dea06d2ba30116c0"
+};
 
 // The Google account that shoot dates are added to:
 export const calendarAccount = "kineticloom@gmail.com";
