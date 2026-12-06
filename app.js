@@ -67,6 +67,11 @@ const DSTATL = Object.fromEntries(DSTAT);
 const DTYPE = [['video', 'Video / reel'], ['post', 'Post / carousel']];
 const COLORS = [['#001C55', 'Navy'], ['#2F5BD3', 'Blue'], ['#0B0B0C', 'Black'], ['#8A6A3A', 'Bronze'], ['#5B7FA3', 'Steel'], ['#B4472B', 'Rust'], ['#3E7B5B', 'Green'], ['#7B4BA8', 'Plum']];
 const KINDL = { retainer: 'Retainer', project: 'Project', onetime: 'One-time' };
+const SVC = [['social', 'Social media'], ['video', 'Video production'], ['photo', 'Photography'], ['managed', 'Managed services'], ['other', 'Other']];
+const SVCL = Object.fromEntries(SVC);
+const OTHER_SVC = ['photo', 'managed', 'other'];
+const svcDefault = kind => kind === 'retainer' ? 'social' : kind === 'project' ? 'video' : 'other';
+const itemSvc = (inv, x) => SVCL[x.service] ? x.service : svcDefault(inv.kind);
 const BASE_COLS = ['clients', 'deliverables', 'scripts', 'shoots', 'users'];
 const FIN_COLS = ['fin_invoices', 'fin_terms', 'fin_settings'];
 
@@ -88,7 +93,7 @@ function add(col, data) { const id = newId(), d = { ...data, createdAt: Date.now
 function put(col, id, data) { local(col, id, data); Promise.resolve(B.set(col, id, data)).catch(fail); }
 function patch(col, id, data) { local(col, id, deepMerge(S[col][id], clean(data))); Promise.resolve(B.update(col, id, data)).catch(fail); }
 function del(col, id) { local(col, id, null); Promise.resolve(B.remove(col, id)).catch(fail); }
-function monthOpts(sel) { const cur = ymOf(new Date()), out = []; for (let k = 6; k >= -24; k--) out.push(addMonths(cur, k)); if (sel && !out.includes(sel)) out.push(sel); return out.sort().reverse().map(m => [m, fm(m)]); }
+function monthOpts(sel) { const cur = ymOf(new Date()), out = []; for (let k = 6; k >= -24; k--) out.push(addMonths(cur, k)); if (sel && /^\d{4}-\d{2}$/.test(sel) && !out.includes(sel)) out.push(sel); return out.sort().reverse().map(m => [m, fm(m)]); }
 
 /* ---------- backends ---------- */
 async function liveBackend() {
@@ -249,7 +254,7 @@ function dueRetainers() {
 function makeRetainerBill(d) {
   const due = ymd(addDays(pd(d.billDate), num(d.terms.payDays) || 7));
   const desc = `${d.terms.description || 'Monthly retainer'} (${fm(d.period)})`;
-  return add('fin_invoices', { number: nextBillNo(d.billDate), kind: 'retainer', clientId: d.client.id, period: d.period, issueDate: d.billDate, dueDate: due, items: [{ desc, qty: 1, rate: num(d.terms.amount) }], total: num(d.terms.amount), payments: [], notes: '' });
+  return add('fin_invoices', { number: nextBillNo(d.billDate), kind: 'retainer', clientId: d.client.id, period: d.period, issueDate: d.billDate, dueDate: due, items: [{ desc, service: d.terms.retainerService || 'social', qty: 1, rate: num(d.terms.amount) }], total: num(d.terms.amount), payments: [], notes: '' });
 }
 function money(ym) {
   const a = ym + '-01', b = monthEnd(ym), invs = list('fin_invoices');
@@ -263,8 +268,14 @@ function money(ym) {
   // retainers expected this month that have no bill yet
   let unbilled = 0;
   if (ym >= ymOf(new Date())) for (const c of clientsActive()) { const tm = S.fin_terms[c.id]; if (tm && tm.model === 'retainer' && !(tm.startMonth && ym < tm.startMonth) && !invs.some(i => i.kind === 'retainer' && i.clientId === c.id && i.period === ym)) unbilled += num(tm.amount); }
+  if (ym >= ymOf(new Date())) for (const c of clientsActive()) { const tm = S.fin_terms[c.id]; if (tm && tm.model === 'project' && num(tm.unitRate) > 0 && !invs.some(i => i.kind === 'project' && i.clientId === c.id && i.period === ym)) unbilled += num(tm.unitRate) * num(c.targets && c.targets.videos); }
   const expected = carried + billed + unbilled;
   return { carried, billed, unbilled, received, expected, balance: Math.max(0, expected - received) };
+}
+function bySvc(ym) {
+  const a0 = ym + '-01', b0 = monthEnd(ym), o = Object.fromEntries(SVC.map(([k]) => [k, 0]));
+  for (const i of list('fin_invoices')) if (inRange(i.issueDate, a0, b0)) for (const x of i.items || []) o[itemSvc(i, x)] += num(x.qty) * num(x.rate);
+  return o;
 }
 function scriptProg(s) { const sh = s.shots || []; return { done: sh.filter(x => x.done).length, total: sh.length }; }
 function shootProg(h) { let done = 0, total = 0; (h.scriptIds || []).forEach(id => { const s = S.scripts[id]; if (s) { const p = scriptProg(s); done += p.done; total += p.total; } }); return { done, total }; }
@@ -359,7 +370,7 @@ VIEWS.dashboard = () => {
   const dels = list('deliverables'), due = dels.filter(d => inRange(d.dueDate, a, b)), done = due.filter(d => d.status === 'delivered');
   const shootsW = list('shoots').filter(h => inRange(h.date, a, b)).sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start));
   const postsW = dels.filter(d => inRange(d.postDate, a, b));
-  const overdue = dels.filter(d => d.dueDate && d.dueDate < t && d.status !== 'delivered').sort((x, y) => x.dueDate.localeCompare(y.dueDate));
+  const overdue = dels.filter(d => d.dueDate && d.dueDate < t && d.status !== 'delivered' && d.status !== 'review').sort((x, y) => x.dueDate.localeCompare(y.dueDate));
   const pct = due.length ? Math.round(done.length / due.length * 100) : 0;
   const R = 52, C = 2 * Math.PI * R, arc = C * 0.75, fill = arc * (due.length ? done.length / due.length : 0);
   const strip = [...Array(7)].map((_, i) => {
@@ -390,6 +401,7 @@ VIEWS.dashboard = () => {
     <div class="stat"><span class="small mute">Received</span><span class="v" style="color:var(--ok)">${inr(m.received)}</span><span class="small mute">payments this month</span></div>
     <div class="stat"><span class="small mute">Balance to collect</span><span class="v" style="color:var(--navy)">${inr(m.balance)}</span><span class="small mute">of ${inr(m.expected)} expected</span></div></div>
     <div style="margin:14px 0 10px">${bar(m.received, m.expected)}</div>
+    ${(() => { const s = bySvc(ui.mMoney), other = OTHER_SVC.reduce((t, k) => t + s[k], 0); return other ? `<p class="small mute" style="margin:0 0 8px">Includes ${inr(other)} from other services (photography, managed, other).</p>` : ''; })()}
     <div class="row between"><span class="small mute">${dueN ? `${dueN} retainer bill${dueN > 1 ? 's are' : ' is'} due to be created and sent.` : 'No retainer bills waiting.'}</span><a class="btn sm ${dueN ? 'navy' : 'ghost'}" href="#billing">Open billing</a></div></section>`;
   }
 
@@ -400,7 +412,7 @@ VIEWS.dashboard = () => {
     <section class="slate"><div class="row between"><span class="b">Deliveries</span><span class="small mute">Mon–Sun</span></div>
       <div class="ringwrap"><svg viewBox="0 0 140 120" class="ring" role="img" aria-label="${done.length} of ${due.length} delivered">
         <circle cx="70" cy="66" r="${R}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${arc} ${C}" transform="rotate(135 70 66)"/>
-        <circle cx="70" cy="66" r="${R}" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-dasharray="${fill} ${C}" transform="rotate(135 70 66)"/></svg>
+        ${fill > 0 ? `<circle cx="70" cy="66" r="${R}" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-dasharray="${fill} ${C}" transform="rotate(135 70 66)"/>` : ''}</svg>
         <div class="ringtxt"><span class="big">${done.length}<span style="opacity:.5;font-size:.6em">/${due.length}</span></span><span class="small mute">delivered · ${pct}%</span></div></div>
       <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="v">${shootsW.length}</span><span class="small mute">shoots</span></div><div class="stat"><span class="v">${postsW.length}</span><span class="small mute">going live</span></div><div class="stat"><span class="v" style="color:${overdue.length ? '#FF9C8F' : 'inherit'}">${overdue.length}</span><span class="small mute">overdue</span></div></div>
       <div class="row" style="margin-top:16px"><button class="btn light sm" data-a="new-del">${ico('plus')}Deliverable</button><button class="btn sm out" data-a="new-shoot">${ico('cam')}Shoot</button></div>
@@ -409,6 +421,13 @@ VIEWS.dashboard = () => {
   </div>
   <div class="grid g2" style="margin-top:16px">
     ${moneyCard}
+    ${(() => { const ym = ymOf(new Date()), a0 = ym + '-01', b0 = monthEnd(ym); const rows = clientsActive().map(c => {
+        const ds = list('deliverables').filter(d => d.clientId === c.id && inRange(d.status === 'delivered' ? (d.deliveredAt || d.dueDate) : d.dueDate, a0, b0));
+        const vd = ds.filter(d => d.type === 'video' && d.status === 'delivered').length, va = ds.filter(d => d.type === 'video').length, pdn = ds.filter(d => d.type === 'post' && d.status === 'delivered').length, pa = ds.filter(d => d.type === 'post').length;
+        let money = '';
+        if (isAdmin()) { const invs = list('fin_invoices').filter(i => i.clientId === c.id); const billed = invs.filter(i => inRange(i.issueDate, a0, b0)).reduce((s, i) => s + num(i.total), 0); const recv = invs.reduce((s, i) => s + (i.payments || []).filter(p => inRange(p.date, a0, b0)).reduce((t, p) => t + num(p.amount), 0), 0); const owed = invs.reduce((s, i) => s + invBal(i), 0); money = `<div class="small mute">Billed ${inr(billed)} · received ${inr(recv)}${owed ? ` · <span style="color:var(--bad)">owes ${inr(owed)}</span>` : ''}</div>`; }
+        return `<a class="li clink" href="#c-${c.id}"><span class="sw" style="background:${esc(c.color || '#001C55')}"></span><div class="grow"><div class="t">${esc(c.name)}</div><div class="small mute">${(() => { const tm = S.fin_terms[c.id] || {}; if (tm.startMonth && tm.startMonth > ym && !ds.length) return 'Starts ' + fm(tm.startMonth); const tv = va || num(c.targets && c.targets.videos), tp = pa || num(c.targets && c.targets.posts); return (tv ? `Videos ${vd}/${tv}` : `${vd} video${vd === 1 ? '' : 's'} delivered`) + (tp ? ` · posts ${pdn}/${tp}` : ''); })()}</div>${money}</div></a>`; }).join('');
+      return `<section class="card"><div class="sec"><h2>Clients this month</h2><span class="small mute">${fm(ym)}</span></div><div class="list">${rows || '<div class="empty">No clients yet.</div>'}</div></section>`; })()}
     <section class="card"><div class="sec"><h2>By client</h2><span class="small mute">delivered this week</span></div><div class="list">${perClient}</div></section>
     ${overdue.length ? `<section class="card"><div class="sec"><h2>Overdue</h2><span class="small mute">${overdue.length}</span></div><div class="list">${overdue.slice(0, 8).map(d => delRow(d)).join('')}</div></section>` : ''}
   </div>`;
@@ -466,13 +485,13 @@ CT.overview = c => {
   let fin = '';
   if (isAdmin()) {
     const tm = S.fin_terms[c.id] || {}, invs = list('fin_invoices').filter(i => i.clientId === c.id), owed = invs.reduce((s, i) => s + invBal(i), 0);
-    fin = `<section class="card"><div class="sec"><h3>Money</h3><a class="btn ghost sm" href="#c-${c.id}-billing">Bills</a></div><div class="stats"><div class="stat"><span class="small mute">${tm.model === 'retainer' ? 'Monthly retainer' : 'Billing'}</span><span class="v">${tm.model === 'retainer' ? inr(tm.amount) : 'Per project'}</span>${tm.model === 'retainer' ? `<span class="small mute">billed on day ${num(tm.billingDay) || 1}</span>` : ''}</div><div class="stat"><span class="small mute">Owed to us</span><span class="v" style="color:var(--navy)">${inr(owed)}</span></div></div></section>`;
+    fin = `<section class="card"><div class="sec"><h3>Money</h3><a class="btn ghost sm" href="#c-${c.id}-billing">Bills</a></div><div class="stats"><div class="stat"><span class="small mute">${tm.model === 'retainer' ? 'Monthly retainer' : 'Billing'}</span><span class="v">${tm.model === 'retainer' ? inr(tm.amount) : tm.model === 'flex' ? 'Free flow' : num(tm.unitRate) > 0 ? inr(tm.unitRate) + ' / video' : 'Per project'}</span>${tm.model === 'retainer' ? `<span class="small mute">billed on day ${num(tm.billingDay) || 1}</span>` : ''}</div><div class="stat"><span class="small mute">Owed to us</span><span class="v" style="color:var(--navy)">${inr(owed)}</span></div></div></section>`;
   }
   return `<div class="sec"><h2>Month targets</h2>${monthNav('mClient', ym)}</div>
   <div class="grid g2"><section class="slate"><div class="stats">
     <div class="stat"><span class="small mute">Videos delivered</span><span class="big">${v.done}<span style="opacity:.5;font-size:.6em"> / ${tv || v.all}</span></span>${bar(v.done, tv || v.all)}<span class="small mute">${v.all} planned${tv ? ` · target ${tv}` : ''}</span></div>
     <div class="stat"><span class="small mute">Posts delivered</span><span class="big">${p.done}<span style="opacity:.5;font-size:.6em"> / ${tp || p.all}</span></span>${bar(p.done, tp || p.all)}<span class="small mute">${p.all} planned${tp ? ` · target ${tp}` : ''}</span></div></div>
-    <div class="stats" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-top:18px;gap:8px">${pipe}</div></section>
+    <div class="stats pipe" style="margin-top:18px;gap:8px">${pipe}</div></section>
     <section class="card"><div class="sec"><h3>Next up</h3><button class="btn sm navy" data-a="new-del" data-cl="${c.id}">${ico('plus')}Add</button></div><div class="list">${next.map(d => delRow(d, false)).join('') || '<div class="empty">Nothing pending.</div>'}</div></section></div>
   <div class="grid g2" style="margin-top:16px"><section class="card"><div class="sec"><h3>Upcoming shoots</h3><button class="btn sm ghost" data-a="new-shoot" data-cl="${c.id}">${ico('plus')}Shoot</button></div><div class="list">${shoots.map(h => shootRow(h, false)).join('') || '<div class="empty">No shoots scheduled.</div>'}</div></section>${fin}</div>`;
 };
@@ -499,8 +518,8 @@ CT.billing = c => {
   if (!isAdmin()) return '';
   const tm = S.fin_terms[c.id] || {}, invs = list('fin_invoices').filter(i => i.clientId === c.id).sort((x, y) => (y.issueDate || '').localeCompare(x.issueDate || ''));
   return `<div class="grid g2"><section class="card"><div class="sec"><h3>Contract terms</h3><button class="btn ghost sm" data-a="edit-client" data-id="${c.id}">Edit</button></div>
-  ${tm.model === 'retainer' ? `<p><span class="big">${inr(tm.amount)}</span> <span class="mute">a month</span></p><p class="small mute">Bill created on day ${num(tm.billingDay) || 1} of each month, payment due ${num(tm.payDays) || 7} days later.${tm.startMonth ? ' Retainer started ' + fm(tm.startMonth) + '.' : ''}</p><p class="small">${esc(tm.description || '')}</p>` : '<p class="mute">Billed per project. Create a bill for each project below.</p>'}</section>
-  <section class="card"><div class="sec"><h3>Bills</h3><button class="btn navy sm" data-a="new-bill" data-kind="${tm.model === 'retainer' ? 'retainer' : 'project'}" data-cl="${c.id}">${ico('plus')}New bill</button></div><div class="list">${invs.map(billRow).join('') || '<div class="empty">No bills yet.</div>'}</div></section></div>`;
+  ${tm.model === 'retainer' ? `<p><span class="big">${inr(tm.amount)}</span> <span class="mute">a month</span></p><p class="small mute">Bill created on day ${num(tm.billingDay) || 1} of each month, payment due ${num(tm.payDays) || 7} days later.${tm.startMonth ? ' Retainer started ' + fm(tm.startMonth) + '.' : ''}${tm.reviewMonth ? ' Rate review due ' + fm(tm.reviewMonth) + '.' : ''}${num(tm.unitRate) > 0 ? ' Extra videos: ' + inr(tm.unitRate) + ' each (use Extra work bill).' : ''}${num(tm.photoRate) > 0 ? ' Photography: ' + inr(tm.photoRate) + ' per shoot.' : ''}</p><p class="small">${esc(tm.description || '')}</p>` : tm.model === 'flex' ? '<p class="b">Free flow</p><p class="small mute">No fixed rate or count. Tap New bill whenever there is an amount to record, and Record payment when money comes in. Videos are tracked under Deliverables.</p>' : (num(tm.unitRate) > 0 ? `<p><span class="big">${inr(tm.unitRate)}</span> <span class="mute">per video</span></p><p class="small mute">Billed per video. Tap New bill, pick the month, and the videos delivered that month are filled in.</p>` : '<p class="mute">Billed per project. Create a bill for each project below.</p>')}</section>
+  <section class="card"><div class="sec"><h3>Bills</h3><span class="row">${tm.model === 'retainer' ? `<button class="btn navy sm" data-a="new-bill" data-kind="retainer" data-cl="${c.id}">${ico('plus')}Retainer bill</button><button class="btn ghost sm" data-a="new-bill" data-kind="project" data-cl="${c.id}">${ico('plus')}Extra work bill</button>` : `<button class="btn navy sm" data-a="new-bill" data-kind="project" data-cl="${c.id}">${ico('plus')}New bill</button>`}</span></div><div class="list">${invs.map(billRow).join('') || '<div class="empty">No bills yet.</div>'}</div></section></div>`;
 };
 
 VIEWS.script = r => {
@@ -540,7 +559,8 @@ function billRow(i) {
 }
 
 VIEWS.billing = () => {
-  const m = money(ui.mMoney), dueR = dueRetainers();
+  const m = money(ui.mMoney), dueR = dueRetainers(), curM = ymOf(new Date());
+  const reviews = clientsActive().filter(c => { const tm = S.fin_terms[c.id]; return tm && tm.model === 'retainer' && tm.reviewMonth && tm.reviewMonth <= curM; });
   let invs = list('fin_invoices').sort((x, y) => (y.issueDate || '').localeCompare(x.issueDate || '') || (y.number || '').localeCompare(x.number || ''));
   if (ui.billFilter === 'open') invs = invs.filter(i => invBal(i) > 0); else if (ui.billFilter === 'paid') invs = invs.filter(i => invBal(i) <= 0);
   const f = (k, l) => `<a href="#" data-a="bfilter" data-k="${k}" class="${ui.billFilter === k ? 'cur' : ''}">${l}</a>`;
@@ -548,6 +568,8 @@ VIEWS.billing = () => {
   <section class="card"><div class="sec"><h2>${fm(ui.mMoney)}</h2>${monthNav('mMoney', ui.mMoney)}</div><div class="stats s4">
    <div class="stat"><span class="small mute">Carried over</span><span class="v">${inr(m.carried)}</span></div><div class="stat"><span class="small mute">New this month</span><span class="v">${inr(m.billed + m.unbilled)}</span></div>
    <div class="stat"><span class="small mute">Received</span><span class="v" style="color:var(--ok)">${inr(m.received)}</span></div><div class="stat"><span class="small mute">Balance</span><span class="v" style="color:var(--navy)">${inr(m.balance)}</span></div></div></section>
+  ${(() => { const s = bySvc(ui.mMoney), other = OTHER_SVC.reduce((t, k) => t + s[k], 0), tot = SVC.reduce((t, [k]) => t + s[k], 0); return `<section class="card" style="margin-top:16px"><div class="sec"><h2>Billed by service</h2><span class="small mute">${fm(ui.mMoney)}</span></div><table class="itab"><thead><tr><th>Service</th><th class="num">Billed</th></tr></thead><tbody>${SVC.map(([k, l]) => `<tr><td>${l}${OTHER_SVC.includes(k) ? ' <span class="small mute">· other services</span>' : ''}</td><td class="num">${inr(s[k])}</td></tr>`).join('')}<tr><td class="b">Other services (photography, managed, other)</td><td class="num b">${inr(other)}</td></tr><tr><td class="b">Total billed</td><td class="num b">${inr(tot)}</td></tr></tbody></table><p class="small mute">Pick the service on each bill line. Photography, managed services and anything else count as other services, separate from social media and video work.</p></section>`; })()}
+  ${reviews.length ? `<section class="card" style="margin-top:16px"><div class="sec"><h2>Rate review due</h2></div><div class="list">${reviews.map(c => `<div class="li"><div class="grow"><div class="t">${esc(c.name)}</div><div class="small mute">Review was due ${fm(S.fin_terms[c.id].reviewMonth)} · now ${inr(S.fin_terms[c.id].amount)} a month</div></div><button class="btn ghost sm" data-a="edit-client" data-id="${c.id}">Update rate</button></div>`).join('')}</div><p class="small mute">After you agree the new rate, update the amount and either clear the review date or set the next one.</p></section>` : ''}
   ${dueR.length ? `<section class="slate" style="margin-top:16px"><div class="row between"><h2>Retainer bills due</h2><button class="btn light sm" data-a="make-all-due">Create all ${dueR.length}</button></div><div class="list" style="margin-top:8px">${dueR.map((d, k) => `<div class="li" style="border-color:rgba(255,255,255,.12)"><div class="grow"><div class="t">${esc(d.client.name)}</div><div class="small mute">${fm(d.period)} · ${inr(d.terms.amount)} · billing date ${fd(d.billDate)}</div></div><button class="btn light sm" data-a="make-due" data-k="${k}">Create bill</button></div>`).join('')}</div></section>` : ''}
   <section class="card" style="margin-top:16px"><nav class="tabs">${f('open', 'Not fully paid')}${f('paid', 'Paid')}${f('all', 'All bills')}</nav><div class="list">${invs.map(billRow).join('') || '<div class="empty">No bills here.</div>'}</div></section>`;
 };
@@ -575,11 +597,12 @@ VIEWS.admin = () => {
   const all = list('clients').sort((a, b) => (a.name || '').localeCompare(b.name || '')), bz = biz();
   const users = list('users').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   return `<div class="sec"><div><h1>Admin</h1><div class="mute">Clients, contract terms, team and business details</div></div><button class="btn navy" data-a="new-client">${ico('plus')}Add client</button></div>
-  <div class="grid g2"><section class="card"><h2>Clients</h2><div class="list" style="margin-top:8px">${all.map(c => { const tm = S.fin_terms[c.id] || {}; return `<div class="li"><span class="sw" style="width:16px;height:16px;background:${esc(c.color || '#001C55')}"></span><div class="grow"><a class="t clink" href="#c-${c.id}">${esc(c.name)}</a><div class="small mute">${tm.model === 'retainer' ? 'Retainer ' + inr(tm.amount) + '/month' : 'Per project'} · targets ${num(c.targets && c.targets.videos)} videos, ${num(c.targets && c.targets.posts)} posts${c.active === false ? ' · archived' : ''}</div></div><button class="btn ghost sm" data-a="edit-client" data-id="${c.id}">Edit</button></div>`; }).join('') || '<div class="empty">No clients yet. Tap “Add client”.</div>'}</div></section>
+  <div class="grid g2"><section class="card"><h2>Clients</h2><div class="list" style="margin-top:8px">${all.map(c => { const tm = S.fin_terms[c.id] || {}; return `<div class="li"><span class="sw" style="width:16px;height:16px;background:${esc(c.color || '#001C55')}"></span><div class="grow"><a class="t clink" href="#c-${c.id}">${esc(c.name)}</a><div class="small mute">${tm.model === 'retainer' ? 'Retainer ' + inr(tm.amount) + '/month' : tm.model === 'flex' ? 'Free flow' : num(tm.unitRate) > 0 ? 'Per video ' + inr(tm.unitRate) : 'Per project'} · targets ${num(c.targets && c.targets.videos)} videos, ${num(c.targets && c.targets.posts)} posts${c.active === false ? ' · archived' : ''}</div></div><button class="btn ghost sm" data-a="edit-client" data-id="${c.id}">Edit</button></div>`; }).join('') || '<div class="empty">No clients yet. Tap “Add client”.</div>'}</div></section>
   <div class="grid" style="align-content:start">
   <section class="card"><div class="sec"><h2>Business details</h2><button class="btn ghost sm" data-a="edit-biz">Edit</button></div><p class="b" style="margin:0">${esc(bz.name || 'The Kinetic Loom')}</p><p class="small" style="white-space:pre-line;margin:4px 0">${esc(bz.address || 'Address not added yet')}</p><p class="small mute">Bill numbers start with ${esc(bz.prefix || 'TKL')}. Shown on every bill.</p></section>
   <section class="card"><div class="sec"><h2>Team logins</h2><button class="btn ghost sm" data-a="new-user">${ico('plus')}Add login</button></div><div class="list">${users.map(u => `<div class="li"><span class="ic">${ico('user')}</span><div class="grow"><div class="t">${esc(u.name || 'Unnamed')}${u.id === ME.uid ? ' (you)' : ''}</div><div class="small mute">${esc(u.email || '')} · ${u.role === 'admin' ? 'Partner: sees everything' : 'Team: no money'}</div></div><button class="btn ghost sm" data-a="edit-user" data-id="${u.id}">Edit</button></div>`).join('') || '<div class="empty">No logins listed.</div>'}</div><p class="small mute">To add a person: create their email and password in Firebase first (see the launch guide), ask them to sign in once, then add them here with the code their screen shows.</p></section>
-  <section class="card"><h2>Backup</h2><p class="small mute">Download a copy of everything (clients, scripts, shoots, bills) once a month and keep it in Google Drive.</p><button class="btn ghost" data-a="backup">${ico('down')}Download backup</button>${LIVE ? '' : ' <button class="btn danger sm" data-a="reset-demo">Reset sample data</button>'}</section>
+  <section class="card"><h2>Backup</h2><p class="small mute">Download a copy of everything (clients, scripts, shoots, bills) once a month and keep it in Google Drive.</p><button class="btn ghost" data-a="backup">${ico('down')}Download backup</button></section>
+  <section class="card"><h2>Import data</h2><p class="small mute">Load a data file (for example the client list Claude prepares for you, or a backup). Items with the same ID are replaced; everything else stays.</p><label class="btn ghost" for="importFile">${ico('down')}Choose data file</label><input type="file" id="importFile" accept=".json,application/json" data-c="import" hidden>${LIVE ? '' : ' <button class="btn danger sm" data-a="reset-demo">Reset sample data</button>'}</section>
   </div></div>`;
 };
 
@@ -599,6 +622,7 @@ function delForm(d, preset = {}) {
       { k: 'dueDate', label: 'Due to client', type: 'date', value: d.dueDate || preset.dueDate || todayS(), half: true },
       { k: 'postDate', label: 'Goes live on Instagram', type: 'date', value: d.postDate || preset.postDate || '', half: true },
       { k: 'scriptId', label: 'Script (optional)', type: 'select', options: [['', 'No script'], ...scripts], value: d.scriptId || '', hint: 'Link the script this video is shot from. When that shoot is done, this moves to Editing.' },
+      { k: 'billing', label: 'Billing', type: 'select', options: [['', 'Counts per video'], ['package', 'Part of a package (not counted again)']], value: d.billing || '', hint: 'Package videos are already covered by the package price, so per-video bills skip them.' },
       { k: 'link', label: 'File link (optional)', type: 'url', value: d.link, ph: 'https://drive.google.com/…' },
       { k: 'notes', label: 'Notes', type: 'textarea', value: d.notes }
     ],
@@ -643,24 +667,28 @@ function clientForm(c) {
   c = c || {}; const tm = (c.id && S.fin_terms[c.id]) || {};
   form({
     title: c.id ? 'Edit client' : 'New client', fields: [
-      { k: 'name', label: 'Client / brand name', value: c.name, req: true },
+      { k: 'name', label: 'Client / brand name', value: c.name, req: true, hint: 'Saved in capitals, like FUSE.' },
       { k: 'contact', label: 'Contact person', value: c.contact, half: true },
       { k: 'phone', label: 'WhatsApp number', type: 'tel', value: c.phone, half: true, ph: '98xxxxxxxx' },
       { k: 'instagram', label: 'Instagram handle', value: c.instagram, ph: 'brandname', half: true },
       { k: 'color', label: 'Colour tag', type: 'select', options: COLORS, value: c.color || '#001C55', half: true },
       { k: 'tv', label: 'Videos per month', type: 'number', value: c.targets ? c.targets.videos : '', half: true },
       { k: 'tp', label: 'Posts per month', type: 'number', value: c.targets ? c.targets.posts : '', half: true },
-      { k: 'model', label: 'How they pay', type: 'select', options: [['retainer', 'Monthly retainer'], ['project', 'Per project']], value: tm.model || 'retainer' },
+      { k: 'model', label: 'How they pay', type: 'select', options: [['retainer', 'Monthly retainer'], ['project', 'Per project / per video'], ['flex', 'Free flow (no fixed rate)']], value: tm.model || 'retainer' },
       { k: 'amount', label: 'Retainer amount (₹ a month)', type: 'number', value: tm.amount ?? '', half: true },
+      { k: 'retainerService', label: 'Retainer counts as', type: 'select', options: SVC, value: tm.retainerService || 'social', half: true },
+      { k: 'unitRate', label: 'Rate per video (₹, optional)', type: 'number', value: tm.unitRate ?? '', half: true },
+      { k: 'photoRate', label: 'Photography rate (₹ per shoot, optional)', type: 'number', value: tm.photoRate ?? '', half: true },
       { k: 'billingDay', label: 'Bill on day of month (1–28)', type: 'number', value: tm.billingDay ?? 1, half: true },
       { k: 'payDays', label: 'Payment due after (days)', type: 'number', value: tm.payDays ?? 7, half: true },
       { k: 'startMonth', label: 'First month to bill', type: 'select', options: monthOpts(tm.startMonth || ymOf(new Date())), value: tm.startMonth || ymOf(new Date()), half: true },
+      { k: 'reviewMonth', label: 'Rate review due (optional)', type: 'select', options: [['', 'No review date'], ...monthOpts(tm.reviewMonth || '')], value: tm.reviewMonth || '', hint: 'From this month, Billing reminds you to revise the rate. Change the amount above any time.' },
       { k: 'description', label: 'Line shown on the retainer bill', value: tm.description || 'Monthly retainer: social media content and management' },
       { k: 'active', label: 'Status', type: 'select', options: [['yes', 'Active'], ['no', 'Archived (hidden from menu)']], value: c.active === false ? 'no' : 'yes' }
     ],
     save: v => {
-      const data = { name: v.name, contact: v.contact, phone: v.phone, instagram: v.instagram.replace(/^@/, ''), color: v.color, targets: { videos: num(v.tv), posts: num(v.tp) }, active: v.active !== 'no' };
-      const terms = { model: v.model, amount: num(v.amount), billingDay: Math.min(28, Math.max(1, num(v.billingDay) || 1)), payDays: Math.max(0, num(v.payDays)), startMonth: v.startMonth || '', description: v.description };
+      const data = { name: v.name.toUpperCase(), contact: v.contact, phone: v.phone, instagram: v.instagram.replace(/^@/, ''), color: v.color, targets: { videos: num(v.tv), posts: num(v.tp) }, active: v.active !== 'no' };
+      const terms = { model: v.model, amount: num(v.amount), billingDay: Math.min(28, Math.max(1, num(v.billingDay) || 1)), payDays: Math.max(0, num(v.payDays)), startMonth: v.startMonth || '', reviewMonth: v.reviewMonth || '', unitRate: num(v.unitRate), retainerService: v.retainerService || 'social', photoRate: num(v.photoRate), description: v.description };
       if (v.model === 'retainer' && !terms.amount) { $('#fErr').textContent = 'Enter the monthly retainer amount, or choose “Per project”.'; return false; }
       let id = c.id;
       if (id) patch('clients', id, data); else id = add('clients', data);
@@ -676,15 +704,15 @@ function billForm(inv, preset = {}) {
   const items = (inv.items && inv.items.length ? inv.items : [{ desc: '', qty: 1, rate: '' }]).map(x => ({ ...x }));
   const opts = clientOpts();
   if (kind !== 'onetime' && !opts.length) { toast('Add a client first (Admin)'); return; }
-  const itemRows = () => items.map((x, k) => `<div class="irow"><input class="inp" data-k="${k}" data-f="desc" value="${esc(x.desc)}" placeholder="What it's for" aria-label="Item"><input class="inp" data-k="${k}" data-f="qty" value="${esc(x.qty)}" inputmode="decimal" aria-label="Quantity"><input class="inp" data-k="${k}" data-f="rate" value="${esc(x.rate)}" inputmode="decimal" placeholder="₹" aria-label="Rate"><button class="iconbtn" data-rm="${k}" aria-label="Remove item">✕</button></div>`).join('');
+  const itemRows = () => items.map((x, k) => `<div class="irow"><input class="inp" data-k="${k}" data-f="desc" value="${esc(x.desc)}" placeholder="What it's for" aria-label="Item"><select class="inp" data-k="${k}" data-f="service" aria-label="Service">${SVC.map(([v, l]) => `<option value="${v}"${(x.service || svcDefault(kind)) === v ? ' selected' : ''}>${l}</option>`).join('')}</select><input class="inp" data-k="${k}" data-f="qty" value="${esc(x.qty)}" inputmode="decimal" aria-label="Quantity"><input class="inp" data-k="${k}" data-f="rate" value="${esc(x.rate)}" inputmode="decimal" placeholder="₹" aria-label="Rate"><button class="iconbtn" data-rm="${k}" aria-label="Remove item">✕</button></div>`).join('');
   const total = () => items.reduce((s, x) => s + num(x.qty) * num(x.rate), 0);
   const issue = inv.issueDate || todayS();
   openModal(`<div class="sec"><h2>${inv.id ? 'Edit bill' : KINDL[kind] + ' bill'}</h2><button class="iconbtn" data-a="modal-close" aria-label="Close">✕</button></div>
   ${kind === 'onetime' ? `<div class="two"><div class="fld"><label for="bName">Customer name *</label><input id="bName" value="${esc(inv.customer && inv.customer.name)}"></div><div class="fld"><label for="bPhone">WhatsApp number</label><input id="bPhone" type="tel" inputmode="tel" value="${esc(inv.customer && inv.customer.phone)}"></div></div>`
       : `<div class="fld"><label for="bClient">Client</label><select id="bClient">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === (inv.clientId || preset.clientId) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`}
-  ${kind === 'retainer' ? `<div class="fld"><label for="bPeriod">For month</label><select id="bPeriod">${monthOpts(inv.period || ymOf(new Date())).map(([v, l]) => `<option value="${v}"${v === (inv.period || ymOf(new Date())) ? ' selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
+  ${kind !== 'onetime' ? (() => { const sel = inv.id ? (inv.period || '') : (kind === 'retainer' ? ymOf(new Date()) : ''); const opts = [...(kind === 'project' ? [['', 'Not a monthly bill']] : []), ...monthOpts(sel || ymOf(new Date()))]; return `<div class="fld"><label for="bPeriod">For month</label><select id="bPeriod">${opts.map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${l}</option>`).join('')}</select>${kind === 'project' ? '<span class="hint">For clients billed per video, pick the month: the videos delivered that month are filled in (at least their monthly minimum). Change the number if needed.</span>' : ''}</div>`; })() : ''}
   <div class="two"><div class="fld"><label for="bIssue">Bill date</label><input id="bIssue" type="date" value="${esc(issue)}"></div><div class="fld"><label for="bDue">Payment due</label><input id="bDue" type="date" value="${esc(inv.dueDate || ymd(addDays(pd(issue), 7)))}"></div></div>
-  <div class="fld"><label>Items</label><div class="irow head"><span>Description</span><span>Qty</span><span>Rate ₹</span><span></span></div><div id="bItems">${itemRows()}</div><button class="btn ghost sm" id="bAdd" type="button">${ico('plus')}Add line</button></div>
+  <div class="fld"><label>Items</label><div class="irow head"><span>Description</span><span>Service</span><span>Qty</span><span>Rate ₹</span><span></span></div><div id="bItems">${itemRows()}</div><div class="row"><button class="btn ghost sm" id="bAdd" type="button">${ico('plus')}Add line</button><button class="btn ghost sm" id="bPhoto" type="button" hidden>${ico('plus')}<span></span></button></div></div>
   <div class="row between" style="margin:8px 0 14px"><span class="b">Total</span><span class="big" id="bTot" style="font-size:30px">${inr(total())}</span></div>
   <div class="fld"><label for="bNotes">Note on bill (optional)</label><textarea id="bNotes" style="min-height:70px" placeholder="e.g. 50% advance received">${esc(inv.notes)}</textarea></div>
   <p class="err" id="fErr"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-a="modal-close">Cancel</button><button class="btn navy" id="bSave">${inv.id ? 'Save bill' : 'Create bill'}</button></div>`);
@@ -692,22 +720,35 @@ function billForm(inv, preset = {}) {
   const redraw = () => { box.innerHTML = itemRows(); $('#bTot').textContent = inr(total()); };
   box.addEventListener('input', e => { const t = e.target; if (t.dataset.k == null) return; items[+t.dataset.k][t.dataset.f] = t.value; $('#bTot').textContent = inr(total()); });
   box.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b) return; items.splice(+b.dataset.rm, 1); if (!items.length) items.push({ desc: '', qty: 1, rate: '' }); redraw(); });
-  $('#bAdd').onclick = () => { items.push({ desc: '', qty: 1, rate: '' }); redraw(); };
+  $('#bAdd').onclick = () => { items.push({ desc: '', qty: 1, rate: '', service: svcDefault(kind) }); redraw(); };
+  const photoRate = () => { const el = $('#bClient'); const tm = el && S.fin_terms[el.value]; return tm ? num(tm.photoRate) : 0; };
+  const showPhoto = () => { const r = photoRate(), b = $('#bPhoto'); b.hidden = !(r > 0); b.lastElementChild.textContent = `Photography (${inr(r)})`; };
+  $('#bPhoto').onclick = () => { const r = photoRate(); if (items.length === 1 && !items[0].desc && !num(items[0].rate)) items.length = 0; items.push({ desc: 'Photography', qty: 1, rate: r, service: 'photo' }); redraw(); };
+  if ($('#bClient')) $('#bClient').addEventListener('change', showPhoto); showPhoto();
   $('#bIssue').addEventListener('change', e => { if (!inv.id && e.target.value) $('#bDue').value = ymd(addDays(pd(e.target.value), 7)); });
   if (!inv.id && kind !== 'onetime') {
-    const fill = () => { const cid = $('#bClient').value, tm = S.fin_terms[cid]; if (kind === 'retainer' && tm && tm.model === 'retainer' && items.length === 1 && !items[0].desc) { items[0] = { desc: `${tm.description || 'Monthly retainer'} (${fm($('#bPeriod').value || ymOf(new Date()))})`, qty: 1, rate: num(tm.amount) }; redraw(); } };
-    const refill = () => { if (kind === 'retainer') { items.length = 0; items.push({ desc: '', qty: 1, rate: '' }); } fill(); };
-    $('#bClient').addEventListener('change', refill); if (kind === 'retainer') $('#bPeriod').addEventListener('change', refill);
+    const fill = () => {
+      const cid = $('#bClient').value, tm = S.fin_terms[cid];
+      if (kind === 'retainer' && tm && tm.model === 'retainer' && items.length === 1 && !items[0].desc) { items[0] = { desc: `${tm.description || 'Monthly retainer'} (${fm($('#bPeriod').value || ymOf(new Date()))})`, qty: 1, rate: num(tm.amount), service: tm.retainerService || 'social' }; redraw(); }
+      if (kind === 'project' && tm && num(tm.unitRate) > 0 && items.length === 1 && !items[0].desc) {
+        if (!$('#bPeriod').value) $('#bPeriod').value = ymOf(new Date());
+        const per = $('#bPeriod').value, a0 = per + '-01', b0 = monthEnd(per), c = S.clients[cid] || {};
+        const done = list('deliverables').filter(d => d.clientId === cid && d.type === 'video' && d.billing !== 'package' && d.status === 'delivered' && inRange(d.deliveredAt || d.dueDate, a0, b0)).length;
+        items[0] = { desc: `${tm.model === 'retainer' ? 'Extra videos' : 'Videos delivered'} (${fm(per)})`, qty: Math.max(done, num(c.targets && c.targets.videos)) || 1, rate: num(tm.unitRate), service: 'video' }; redraw();
+      }
+    };
+    const refill = () => { items.length = 0; items.push({ desc: '', qty: 1, rate: '', service: svcDefault(kind) }); fill(); };
+    $('#bClient').addEventListener('change', refill); $('#bPeriod').addEventListener('change', () => { const tm = S.fin_terms[$('#bClient').value]; if (kind === 'retainer' || (tm && num(tm.unitRate) > 0)) refill(); });
     fill();
   }
   $('#bSave').onclick = () => {
-    const clean_items = items.map(x => ({ desc: String(x.desc || '').trim(), qty: num(x.qty) || 1, rate: num(x.rate) })).filter(x => x.desc || x.rate);
+    const clean_items = items.map(x => ({ desc: String(x.desc || '').trim(), service: SVCL[x.service] ? x.service : svcDefault(kind), qty: num(x.qty) || 1, rate: num(x.rate) })).filter(x => x.desc || x.rate);
     if (!clean_items.length) { $('#fErr').textContent = 'Add at least one item with an amount.'; return; }
     if (clean_items.some(x => !x.desc)) { $('#fErr').textContent = 'Every line needs a description.'; return; }
     const data = { kind, issueDate: $('#bIssue').value || todayS(), dueDate: $('#bDue').value || $('#bIssue').value || todayS(), items: clean_items, total: clean_items.reduce((s, x) => s + x.qty * x.rate, 0), notes: $('#bNotes').value.trim() };
     if (kind === 'onetime') { const n = $('#bName').value.trim(); if (!n) { $('#fErr').textContent = 'Enter the customer name.'; return; } data.customer = { name: n, phone: $('#bPhone').value.trim() }; data.clientId = ''; }
     else data.clientId = $('#bClient').value;
-    data.period = kind === 'retainer' ? ($('#bPeriod').value || ymOf(new Date())) : '';
+    data.period = kind === 'retainer' ? ($('#bPeriod').value || ymOf(new Date())) : kind === 'project' ? ($('#bPeriod').value || '') : '';
     if (kind === 'retainer' && list('fin_invoices').some(i => i.id !== inv.id && i.kind === 'retainer' && i.clientId === data.clientId && i.period === data.period)) { $('#fErr').textContent = `There is already a retainer bill for ${cName(data.clientId)} for ${fm(data.period)}.`; return; }
     if (inv.id) { put('fin_invoices', inv.id, { ...inv, ...data, id: undefined }); closeModal(); toast('Bill saved'); }
     else { const id = add('fin_invoices', { ...data, number: nextBillNo(data.issueDate), payments: [] }); closeModal(); toast('Bill created'); setTimeout(() => { location.hash = 'bill-' + id; }, 50); }
@@ -717,43 +758,75 @@ function billForm(inv, preset = {}) {
 /* ---------- bill picture (for WhatsApp) ---------- */
 const logoImg = new Image(); logoImg.src = 'logo.png';
 async function billPicture(i) {
-  try { await Promise.all([document.fonts.load('72px "Instrument Serif"'), document.fonts.load('700 26px "Plus Jakarta Sans"'), document.fonts.load('500 26px "Plus Jakarta Sans"')]); } catch { }
+  try { await Promise.all([document.fonts.load('800 200px "League Spartan"'), document.fonts.load('700 26px Manrope'), document.fonts.load('500 26px Manrope'), document.fonts.load('800 20px Manrope')]); } catch { }
   if (!logoImg.complete) await new Promise(r => { logoImg.onload = logoImg.onerror = r; });
-  const W = 1080, M = 72, bz = biz(), cv = document.createElement('canvas'); cv.width = W; cv.height = 3200;
-  const g = cv.getContext('2d'); const F = (w, s) => `${w} ${s}px "Plus Jakarta Sans", Arial, sans-serif`;
-  const wrap = (text, x, y, maxW, lh, font, color, align = 'left') => { g.font = font; g.fillStyle = color; g.textAlign = align; const out = []; String(text || '').split('\n').forEach(para => { let line = ''; para.split(' ').forEach(w => { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; }); out.push(line); }); out.forEach((l, k) => g.fillText(l, x, y + k * lh)); g.textAlign = 'left'; return y + out.length * lh; };
-  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, cv.height);
-  g.fillStyle = '#FFEFD3'; g.fillRect(0, 0, W, 250);
-  if (logoImg.naturalWidth) { const h = 140, w = logoImg.naturalWidth * h / logoImg.naturalHeight; g.drawImage(logoImg, M, 55, w, h); }
-  g.fillStyle = '#0A0A0A'; g.textAlign = 'right'; g.font = '400 76px "Instrument Serif", Georgia, serif'; g.fillText('Bill', W - M, 118);
-  g.fillStyle = '#0B0B0C'; g.font = F(700, 28); g.fillText(i.number || '', W - M, 158);
-  g.fillStyle = '#6B6B6B'; g.font = F(500, 24); g.fillText(`Date ${fdy(i.issueDate)}   ·   Due ${fdy(i.dueDate)}`, W - M, 198); g.textAlign = 'left';
-  let y = 310;
-  wrap('FROM', M, y, 420, 30, F(700, 20), '#6B6B6B'); wrap('BILL TO', 560, y, 440, 30, F(700, 20), '#6B6B6B'); y += 40;
-  let yl = wrap(bz.name || 'The Kinetic Loom', M, y, 440, 36, F(800, 30), '#0B0B0C');
-  if (bz.address) yl = wrap(bz.address, M, yl + 4, 440, 32, F(500, 24), '#333');
-  if (bz.phone) yl = wrap(bz.phone, M, yl, 440, 32, F(500, 24), '#333');
-  let yr = wrap(invWho(i), 560, y, 448, 36, F(800, 30), '#0B0B0C');
-  if (invPhone(i)) yr = wrap(invPhone(i), 560, yr + 4, 448, 32, F(500, 24), '#333');
-  if (i.period) yr = wrap('For ' + fm(i.period), 560, yr, 448, 32, F(500, 24), '#6B6B6B');
-  y = Math.max(yl, yr) + 50;
-  g.fillStyle = '#0A0A0A'; g.fillRect(M, y, W - 2 * M, 58);
-  g.fillStyle = '#FFFFFF'; g.font = F(700, 22); g.fillText('ITEM', M + 20, y + 37); g.textAlign = 'right'; g.fillText('QTY', 690, y + 37); g.fillText('RATE', 840, y + 37); g.fillText('AMOUNT', W - M - 20, y + 37); g.textAlign = 'left';
-  y += 58;
+  const W = 1080, M = 76, R = W - M, bz = biz(), cv = document.createElement('canvas'); cv.width = W; cv.height = 3600;
+  const g = cv.getContext('2d');
+  const F = (w, s) => `${w} ${s}px Manrope, Arial, sans-serif`, D = (w, s) => `${w} ${s}px "League Spartan", Manrope, Arial, sans-serif`;
+  const INK = '#FFFFFF', SOFT = '#B9B9B9', DIM = '#7A7A7A', LINE = '#2A2A2A';
+  const txt = (t, x, y, font, color, align = 'left') => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(String(t ?? ''), x, y); g.textAlign = 'left'; };
+  const label = (t, x, y, align = 'left') => { g.save(); g.font = F(800, 17); g.fillStyle = DIM; g.textAlign = align; if ('letterSpacing' in g) g.letterSpacing = '2px'; g.fillText(t.toUpperCase(), x, y); g.restore(); };
+  const wrap = (text, x, y, maxW, lh, font, color) => { g.font = font; g.fillStyle = color; const out = []; String(text || '').split('\n').forEach(p => { let line = ''; p.split(' ').forEach(w => { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; }); out.push(line); }); out.forEach((l, k) => g.fillText(l, x, y + k * lh)); return y + out.length * lh; };
+  // ground
+  g.fillStyle = '#050505'; g.fillRect(0, 0, W, cv.height);
+  // hero: giant gradient TKL, cropped at the top and melting into black
+  g.save();
+  const grad = g.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, '#0B1E5B'); grad.addColorStop(0.3, '#2F5BD3'); grad.addColorStop(0.58, '#7FA2FF'); grad.addColorStop(0.8, '#FFEFD3'); grad.addColorStop(1, '#F3B57A');
+  g.textAlign = 'center'; g.fillStyle = grad;
+  if ('letterSpacing' in g) g.letterSpacing = '-14px';
+  g.font = D(800, 500); { const fit = 500 * (W - 70) / Math.max(1, g.measureText('TKL').width); g.font = D(800, Math.min(640, fit)); }
+  g.shadowColor = 'rgba(80,120,255,.55)'; g.shadowBlur = 90;
+  g.fillText('TKL', W / 2 + 10, 380);
+  g.shadowBlur = 0; g.fillText('TKL', W / 2 + 10, 380);
+  g.restore();
+  const fade = g.createLinearGradient(0, 150, 0, 440); fade.addColorStop(0, 'rgba(5,5,5,0)'); fade.addColorStop(0.5, 'rgba(5,5,5,.6)'); fade.addColorStop(1, 'rgba(5,5,5,1)');
+  g.fillStyle = fade; g.fillRect(0, 150, W, 300);
+  const sheen = g.createLinearGradient(0, 0, 0, 120); sheen.addColorStop(0, 'rgba(5,5,5,.65)'); sheen.addColorStop(1, 'rgba(5,5,5,0)'); g.fillStyle = sheen; g.fillRect(0, 0, W, 120);
+  // logo chip + number
+  let y = 480;
+  if (logoImg.naturalWidth) { const h = 58, w = logoImg.naturalWidth * h / logoImg.naturalHeight; g.fillStyle = '#FFEFD3'; g.beginPath(); g.roundRect ? g.roundRect(M, y - 6, w + 28, h + 16, 16) : g.rect(M, y - 6, w + 28, h + 16); g.fill(); g.drawImage(logoImg, M + 14, y + 2, w, h); }
+  txt(i.number || '', R, y + 40, F(800, 24), INK, 'right');
+  y += 190;
+  txt('INVOICE', M - 6, y, D(800, 136), INK);
+  y += 92;
+  // from / bill to / dates
+  const c2 = 450;
+  label('From', M, y); label('Bill to', c2, y); label('Issued', R, y, 'right');
+  y += 36;
+  let yl = wrap(bz.name || 'The Kinetic Loom', M, y, 330, 32, F(800, 25), INK);
+  if (bz.address) yl = wrap(bz.address, M, yl, 330, 29, F(500, 20), SOFT);
+  if (bz.phone) yl = wrap(bz.phone, M, yl, 330, 29, F(500, 20), SOFT);
+  let yr = wrap(invWho(i), c2, y, 300, 32, F(800, 25), INK);
+  if (invPhone(i)) yr = wrap(invPhone(i), c2, yr, 300, 29, F(500, 20), SOFT);
+  if (i.period) yr = wrap('For ' + fm(i.period), c2, yr, 300, 29, F(500, 20), SOFT);
+  txt(fdy(i.issueDate), R, y, F(600, 22), INK, 'right');
+  label('Due', R, y + 46, 'right'); txt(fdy(i.dueDate), R, y + 80, F(600, 22), INK, 'right');
+  y = Math.max(yl, yr, y + 90) + 70;
+  // items
+  const cQ = 690, cR = 840;
+  label('Description', M, y); label('Qty', cQ, y, 'right'); label('Rate', cR, y, 'right'); label('Amount', R, y, 'right');
+  y += 22; g.fillStyle = '#5A5A5A'; g.fillRect(M, y, R - M, 2); y += 2;
   for (const x of i.items || []) {
-    const top = y + 44; const end = wrap(x.desc, M + 20, top, 520, 34, F(500, 26), '#0B0B0C');
-    g.font = F(600, 26); g.fillStyle = '#0B0B0C'; g.textAlign = 'right'; g.fillText(String(num(x.qty)), 690, top); g.fillText(inr(x.rate), 840, top); g.fillText(inr(num(x.qty) * num(x.rate)), W - M - 20, top); g.textAlign = 'left';
-    y = end + 14; g.fillStyle = '#E3E3E0'; g.fillRect(M, y, W - 2 * M, 2); y += 2;
+    const top = y + 50;
+    const end = wrap(x.desc, M, top, cQ - M - 70, 32, F(600, 24), INK);
+    txt(String(num(x.qty)), cQ, top, F(500, 22), SOFT, 'right'); txt(inr(x.rate), cR, top, F(500, 22), SOFT, 'right'); txt(inr(num(x.qty) * num(x.rate)), R, top, F(800, 23), INK, 'right');
+    y = end + 22; g.fillStyle = LINE; g.fillRect(M, y, R - M, 2); y += 2;
   }
-  y += 40;
-  const line = (label, val, big) => { g.textAlign = 'right'; g.fillStyle = big ? '#0A0A0A' : '#333'; g.font = F(big ? 800 : 600, big ? 34 : 26); g.fillText(label, 760, y); g.fillText(val, W - M - 20, y); g.textAlign = 'left'; y += big ? 56 : 44; };
-  line('Total', inr(i.total)); line('Paid', inr(invPaid(i)));
-  g.fillStyle = '#F1F1EF'; g.fillRect(520, y - 30, W - M - 520, 70); y += 16; line('Balance due', inr(invBal(i)), true);
-  y += 20;
-  if (bz.upi) y = wrap('Pay by UPI: ' + bz.upi, M, y, W - 2 * M, 34, F(700, 26), '#0B0B0C') + 10;
-  if (i.notes) y = wrap(i.notes, M, y, W - 2 * M, 34, F(500, 24), '#333') + 10;
-  if (bz.note) y = wrap(bz.note, M, y + 10, W - 2 * M, 34, F(500, 24), '#6B6B6B');
-  y += 50; g.fillStyle = '#0A0A0A'; g.fillRect(0, y, W, 14); y += 14;
+  // totals
+  y += 56; const tL = 640;
+  const row = (l, v, strong) => { txt(l, tL, y, F(strong ? 800 : 500, strong ? 25 : 22), strong ? INK : SOFT); txt(v, R, y, F(strong ? 800 : 600, strong ? 25 : 22), strong ? INK : SOFT, 'right'); y += strong ? 54 : 42; };
+  row('Total', inr(i.total)); row('Paid', inr(invPaid(i)));
+  g.fillStyle = '#3A3A3A'; g.fillRect(tL, y - 24, R - tL, 2); y += 18;
+  row('Balance due', inr(invBal(i)), true);
+  // payment + notes
+  y += 70;
+  if (bz.upi) { label('Payment details', M, y); y += 36; y = wrap('UPI: ' + bz.upi, M, y, R - M, 30, F(500, 21), SOFT) + 34; }
+  if (i.notes) { label('Notes', M, y); y += 36; y = wrap(i.notes, M, y, R - M, 30, F(500, 21), SOFT) + 34; }
+  label('Thank you', M, y); y += 36; y = wrap(bz.note || 'Thank you for working with us.', M, y, R - M, 30, F(500, 21), SOFT);
+  y += 90;
+  txt('THE KINETIC LOOM', W / 2, y, D(800, 30), '#3C3C3C', 'center');
+  y += 60;
   const out = document.createElement('canvas'); out.width = W; out.height = y; out.getContext('2d').drawImage(cv, 0, 0);
   return new Promise(r => out.toBlob(b => r(b), 'image/png'));
 }
@@ -834,6 +907,32 @@ document.addEventListener('change', e => {
     if (t.checked) afterTick(s.id); else list('shoots').forEach(h => { if (h.status === 'done' && (h.scriptIds || []).includes(s.id)) patch('shoots', h.id, { status: 'planned' }); }); }
   if (c === 'sfield') { const s = S.scripts[t.dataset.id]; if (s && s[t.dataset.f] !== t.value) patch('scripts', s.id, { [t.dataset.f]: t.value }); }
   if (c === 'shottext') { const s = S.scripts[t.dataset.id], shots = (s.shots || []).map(x => ({ ...x })); if (shots[+t.dataset.i] && shots[+t.dataset.i].text !== t.value) { shots[+t.dataset.i].text = t.value; patch('scripts', s.id, { shots }); } }
+});
+const IMPORTABLE = ['clients', 'deliverables', 'scripts', 'shoots', 'fin_invoices', 'fin_terms', 'fin_settings'];
+function importData(text) {
+  let d; try { d = JSON.parse(text); } catch { toast('That file is not a valid data file'); return; }
+  if (!d || typeof d !== 'object') { toast('That file is not a valid data file'); return; }
+  const plan = []; let bad = 0;
+  for (const col of IMPORTABLE) {
+    const docs = d[col]; if (!docs || typeof docs !== 'object' || Array.isArray(docs)) continue;
+    for (const [id, v] of Object.entries(docs)) {
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(id) || !v || typeof v !== 'object' || Array.isArray(v)) { bad++; continue; }
+      const body = { ...v }; delete body.id; plan.push([col, id, body]);
+    }
+  }
+  if (!plan.length) { toast('Nothing to import in that file'); return; }
+  const count = c => plan.filter(p => p[0] === c).length;
+  const exist = plan.filter(([c, id]) => S[c] && S[c][id]).length;
+  const names = { clients: 'clients', deliverables: 'deliverables', scripts: 'scripts', shoots: 'shoots', fin_invoices: 'bills', fin_terms: 'contracts', fin_settings: 'business settings' };
+  openModal(`<h2>Import this file?</h2><ul>${IMPORTABLE.filter(count).map(c => `<li>${count(c)} ${count(c) === 1 ? names[c].replace(/s$/, '') : names[c]}</li>`).join('')}</ul>${exist ? `<p class="small" style="color:var(--warn)">${exist} of these already exist and will be replaced with the file's version.</p>` : ''}${bad ? `<p class="small mute">${bad} unreadable entries will be skipped.</p>` : ''}<div class="row" style="justify-content:flex-end"><button class="btn ghost" data-a="modal-close">Cancel</button><button class="btn navy" id="impGo">Import</button></div>`);
+  $('#impGo').onclick = () => { closeModal(); for (const [c, id, body] of plan) put(c, id, body); toast(`Imported ${plan.length} items`); };
+}
+document.addEventListener('change', e => {
+  const t = e.target; if (!t || t.dataset.c !== 'import' || !t.files || !t.files[0]) return;
+  if (!isAdmin()) { toast('Only partners can import'); return; }
+  const f = t.files[0]; t.value = '';
+  if (f.size > 5e6) { toast('That file is too big'); return; }
+  f.text().then(importData).catch(() => toast('Could not read that file'));
 });
 document.addEventListener('submit', e => {
   const f = e.target; if (f.id !== 'addShot') return; e.preventDefault();
