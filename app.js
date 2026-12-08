@@ -117,9 +117,11 @@ async function liveBackend() {
     signIn: (e, p) => A.signInWithEmailAndPassword(auth, e, p),
     // Sign out also wipes this device's saved copy of the data, so the next person on a shared device sees nothing.
     signOut: async () => {
+      // Only wipe once every change has reached the database, so nothing made offline is ever lost.
+      const synced = await Promise.race([F.waitForPendingWrites(db).then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 8000))]);
       try { await A.signOut(auth); } catch (e) { }
-      try { await F.terminate(db); await F.clearIndexedDbPersistence(db); } catch (e) { }
-      try { Object.keys(localStorage).filter(k => k.startsWith('tkl-me-')).forEach(k => localStorage.removeItem(k)); } catch (e) { }
+      if (synced) { try { await F.terminate(db); await F.clearIndexedDbPersistence(db); } catch (e) { } }
+      try { Object.keys(localStorage).filter(k => k.startsWith('tkl-me-') || k === 'tkl-last-active').forEach(k => localStorage.removeItem(k)); } catch (e) { }
       location.reload();
     },
     reset: e => A.sendPasswordResetEmail(auth, e),
@@ -1300,9 +1302,9 @@ function showLogin(msg = '') {
   ${LIVE ? `<form id="loginF" class="card" style="display:grid;gap:4px"><div class="fld"><label for="lE">Email</label><input id="lE" type="email" autocomplete="username" required></div><div class="fld"><label for="lP">Password</label><input id="lP" type="password" autocomplete="current-password" required></div><p class="err" id="lErr">${esc(msg)}</p><button class="btn navy" type="submit">Sign in</button><button class="btn ghost sm" type="button" id="lReset" style="margin-top:6px">Forgot password?</button></form>`
       : `<div class="card" style="display:grid;gap:10px"><p class="small mute" style="margin:0">Demo mode: starts empty and saves on this device only. Try both logins to see the difference.</p><button class="btn navy" data-demo="admin">Enter as a partner (sees money)</button><button class="btn ghost" data-demo="team">Enter as team member (no money)</button><p class="err">${esc(msg)}</p></div>`}</div>`;
   if (LIVE) {
-    $('#loginF').onsubmit = async e => { e.preventDefault(); $('#lErr').textContent = 'Signing in…'; try { await B.signIn($('#lE').value.trim(), $('#lP').value); } catch (er) { $('#lErr').textContent = /network/.test(er.code || '') ? 'No internet. The first sign-in on a device needs internet.' : 'Wrong email or password.'; } };
+    $('#loginF').onsubmit = async e => { e.preventDefault(); $('#lErr').textContent = 'Signing in…'; try { lsSet(IDLE_KEY, Date.now()); await B.signIn($('#lE').value.trim(), $('#lP').value); } catch (er) { $('#lErr').textContent = /network/.test(er.code || '') ? 'No internet. The first sign-in on a device needs internet.' : 'Wrong email or password.'; } };
     $('#lReset').onclick = async () => { const e = $('#lE').value.trim(); if (!e) { $('#lErr').textContent = 'Type your email first, then tap “Forgot password?”.'; return; } try { await B.reset(e); $('#lErr').textContent = 'Password reset email sent. Check your inbox.'; } catch { $('#lErr').textContent = 'Could not send the reset email. Check the address.'; } };
-  } else L.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => B.signIn(b.dataset.demo));
+  } else L.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => { lsSet(IDLE_KEY, Date.now()); B.signIn(b.dataset.demo); });
 }
 function showNoAccess(u) {
   $('#login').hidden = false; $('#top').hidden = true; $('#main').hidden = true;
@@ -1311,11 +1313,32 @@ function showNoAccess(u) {
   $('#retry').onclick = () => location.reload();
   $('#so').onclick = () => B.signOut();
 }
+// Auto sign-out after 2 hours without use. Only happens when online, so nobody gets stuck signed out without internet.
+const IDLE_MS = 2 * 60 * 60 * 1000, IDLE_KEY = 'tkl-last-active';
+let idleTimer = null, lastMark = 0;
+function markActive() { const n = Date.now(); if (n - lastMark > 30000) { lastMark = n; lsSet(IDLE_KEY, n); } }
+function idleCheck() {
+  if (!ME) return;
+  const last = Number(lsGet(IDLE_KEY)) || Date.now();
+  if (Date.now() - last > IDLE_MS && navigator.onLine) { ME = null; try { localStorage.removeItem(IDLE_KEY); } catch { } toast('Signed out after 2 hours without use'); B.signOut(); }
+}
+function startIdleWatch() {
+  const last = Number(lsGet(IDLE_KEY));
+  if (last && Date.now() - last > IDLE_MS && navigator.onLine) { idleCheck(); return true; }
+  lastMark = 0; markActive();
+  if (idleTimer) return false;
+  ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(ev => window.addEventListener(ev, markActive, { passive: true }));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') idleCheck(); });
+  window.addEventListener('online', idleCheck);
+  idleTimer = setInterval(idleCheck, 60000);
+  return false;
+}
 async function startApp(u) {
   const me = await B.getMe(u);
   if (!me || (me.role !== 'admin' && me.role !== 'team')) { showNoAccess(u); return; }
   unsubs.splice(0).forEach(f => { try { f(); } catch { } });
   ME = { ...me, uid: u.uid, email: me.email || u.email };
+  if (startIdleWatch()) return;
   $('#login').hidden = true; $('#top').hidden = false; $('#bnav').hidden = false; $('#main').hidden = false; $('#demoNote').hidden = LIVE;
   $('#meBtn').textContent = (ME.name || ME.email || 'K').trim().charAt(0).toUpperCase();
   net();
