@@ -348,6 +348,12 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 .bnav{background:color-mix(in srgb,var(--paper) 55%,transparent);border:1px solid var(--line);border-radius:36px;padding:4px;gap:0;backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);box-shadow:0 18px 40px -14px rgba(0,0,0,.55)}
 .bnav a{color:var(--ink);opacity:.8;border:1px solid transparent;border-radius:30px;transition:background .2s,opacity .2s}
 .bnav a.cur{opacity:1;color:var(--ink);border-color:var(--line);background:linear-gradient(180deg,color-mix(in srgb,var(--glowB) 70%,var(--paper)),var(--paper))}
+/* client page Money card (8 Dec) */
+.mrows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px}
+.mrow{display:grid;gap:4px;align-content:start}
+.mrow .mv{font-family:"League Spartan",Manrope,sans-serif;font-weight:800;font-size:clamp(26px,7.5vw,34px);line-height:1.05;overflow-wrap:anywhere}
+.mrow.wide{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:14px;border-top:1px solid var(--line)}
+@media(max-width:360px){.mrows{grid-template-columns:1fr}}
 /* home */
 .hero{align-items:flex-start;margin:10px 0 18px}
 .hero h1{font-size:clamp(40px,11vw,56px);font-weight:800;letter-spacing:-1px}

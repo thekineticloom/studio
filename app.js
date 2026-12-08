@@ -584,7 +584,12 @@ CT.overview = c => {
   let fin = '';
   if (isAdmin()) {
     const pNow = periodNow(c.id), owed = invs().filter(i => i.clientId === c.id).reduce((s, i) => s + invBal(i), 0), cy = clientCycle(c.id);
-    fin = `<section class="card"><div class="sec"><h3>Money</h3><a class="btn ghost sm" href="#c-${c.id}-billing">Bills</a></div><div class="stats"><div class="stat"><span class="small mute">Contract now</span><span class="v">${esc(modelLabel(pNow))}</span><span class="small mute">Cycle ${esc(cy.label)}</span></div><div class="stat"><span class="small mute">Owed to us</span><span class="v" style="color:var(--navy)">${inr(owed)}</span></div></div></section>`;
+    // Contract split into a big figure + a short line under it, so nothing overlaps on phones.
+    const ct = !pNow ? ['—', 'No contract yet'] : pNow.model === 'retainer' ? [inr(pNow.retainerAmount), 'Retainer · per cycle'] : pNow.model === 'flex' ? ['Free flow', 'No fixed rate'] : Bl.unitRate(pNow, 'videos') ? [inr(Bl.unitRate(pNow, 'videos')), 'Per video'] : ['Per item', 'Rates set per item'];
+    fin = `<section class="card mcard"><div class="sec"><h3>Money</h3><a class="btn ghost sm" href="#c-${c.id}-billing">Bills</a></div>
+      <div class="mrows"><div class="mrow"><span class="small mute">Contract now</span><span class="mv">${esc(ct[0])}</span><span class="small mute">${esc(ct[1])}</span></div>
+      <div class="mrow"><span class="small mute">Owed to us</span><span class="mv"${owed > 0 ? ' style="color:var(--red)"' : ''}>${inr(owed)}</span><span class="small mute">${owed > 0 ? 'unpaid on bills' : 'all paid up'}</span></div>
+      <div class="mrow wide"><span class="small mute">Current cycle</span><span class="b">${esc(cy.label)}</span></div></div></section>`;
   }
   return `<div class="sec"><h2>Month targets</h2>${monthNav('mClient', ym)}</div>
   <div class="grid g2"><section class="slate"><div class="stats">
