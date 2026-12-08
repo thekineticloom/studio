@@ -1,0 +1,8 @@
+# Security settings sent with every page of the app (read by Cloudflare, not shown to visitors).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-XwrF1fktaYB4fJZ0zgse+JsJdb/eDP8JIY4pkYwZvUQ=' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://fonts.googleapis.com https://fonts.gstatic.com; frame-src https://kinetic-loom-studio.firebaseapp.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000

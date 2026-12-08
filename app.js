@@ -115,7 +115,13 @@ async function liveBackend() {
   return {
     onAuth: cb => A.onAuthStateChanged(auth, cb),
     signIn: (e, p) => A.signInWithEmailAndPassword(auth, e, p),
-    signOut: () => A.signOut(auth),
+    // Sign out also wipes this device's saved copy of the data, so the next person on a shared device sees nothing.
+    signOut: async () => {
+      try { await A.signOut(auth); } catch (e) { }
+      try { await F.terminate(db); await F.clearIndexedDbPersistence(db); } catch (e) { }
+      try { Object.keys(localStorage).filter(k => k.startsWith('tkl-me-')).forEach(k => localStorage.removeItem(k)); } catch (e) { }
+      location.reload();
+    },
     reset: e => A.sendPasswordResetEmail(auth, e),
     async getMe(u) {
       const key = 'tkl-me-' + u.uid;
@@ -1325,7 +1331,7 @@ async function startApp(u) {
     B = LIVE ? await liveBackend() : demoBackend();
   } catch (e) {
     console.error(e);
-    $('#login').hidden = false; $('#login').innerHTML = `<div class="box card"><h2>Can't start</h2><p>The app couldn't load. If this is the first time on this device, connect to the internet and refresh.</p><button class="btn navy" onclick="location.reload()">Try again</button></div>`; return;
+    $('#login').hidden = false; $('#login').innerHTML = `<div class="box card"><h2>Can't start</h2><p>The app couldn't load. If this is the first time on this device, connect to the internet and refresh.</p><button class="btn navy" id="retryStart">Try again</button></div>`; $('#retryStart').onclick = () => location.reload(); return;
   }
   B.onAuth(u => { if (u) startApp(u).catch(e => { console.error(e); showLogin('Something went wrong. Try again.'); }); else showLogin(); });
 })();
