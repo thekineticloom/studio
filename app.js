@@ -427,8 +427,10 @@ function meetRow(m, showClient = true) {
 const VIEWS = {};
 
 /* Weekly plan items for one day: deliveries due, shoots, posts going live. Each gets a status: done / overdue / soon. */
+// Deliverables still in play (scrapped ones are left out of plans, counts and overdue).
+const liveDels = () => list('deliverables').filter(d => !Dv.isScrapped(d));
 function planItems(d) {
-  const t = todayS(), dels = list('deliverables'), out = [];
+  const t = todayS(), dels = liveDels(), out = [];
   list('shoots').filter(h => h.date === d).sort((x, y) => (x.start || '').localeCompare(y.start || '')).forEach(h => out.push({ st: h.status === 'done' ? 'done' : d < t ? 'overdue' : 'soon', html: `<a class="clink" href="#shoot-${h.id}"><b>${esc(cName(h.clientId))}</b> shoot${h.start ? ' · ' + timeF(h.start) : ''}${h.location ? ' · ' + esc(h.location) : ''}</a>` }));
   list('meetings').filter(m => m.date === d && m.status !== 'cancelled').sort((x, y) => (x.start || '').localeCompare(y.start || '')).forEach(m => out.push({ st: m.status === 'done' ? 'done' : d < t ? 'overdue' : 'soon', html: `<a href="#" class="clink" data-a="edit-meet" data-id="${m.id}"><b>${esc(cName(m.clientId))}</b> meeting${m.start ? ' · ' + timeF(m.start) : ''}${m.title ? ' · ' + esc(m.title) : ''}</a>` }));
   dels.filter(x => x.dueDate === d).forEach(x => out.push({ st: x.status === 'delivered' ? 'done' : d < t && x.status !== 'review' ? 'overdue' : 'soon', html: `<a href="#" class="clink" data-a="edit-del" data-id="${x.id}"><b>${esc(cName(x.clientId))}</b> delivery · ${esc(x.title || 'Untitled')}</a>` }));
@@ -442,7 +444,7 @@ const weekNav = () => `<div class="row" style="gap:8px"><button class="iconbtn" 
 
 VIEWS.dashboard = () => {
   const ws = weekStart(), a = ymd(ws), b = ymd(addDays(ws, 6)), t = todayS();
-  const dels = list('deliverables'), shootsAll = list('shoots');
+  const dels = liveDels(), shootsAll = list('shoots');
   const strip = [...Array(7)].map((_, i) => {
     const d = ymd(addDays(ws, i)), st = planState(planItems(d));
     return `<button class="day${d === t ? ' today' : ''}" data-a="pickday" data-d="${d}" aria-label="${fdw(d)}${st ? ', ' + PLAN_L[st] : ''}"><span class="dn">${DAYS[i]}</span><b>${pd(d).getDate()}</b><span class="pdot ${st}"></span></button>`;
@@ -497,7 +499,7 @@ VIEWS.dashboard = () => {
 
 // Overdue = due date has passed and the item is not delivered yet (items with the client for review are not counted).
 // Nothing is stored for this: it is worked out live from each deliverable's due date and status, so delivering it clears it.
-const overdueDels = () => { const t = todayS(); return list('deliverables').filter(d => Dt.isDate(d.dueDate) && d.dueDate < t && d.status !== 'delivered' && d.status !== 'review').sort((x, y) => x.dueDate.localeCompare(y.dueDate)); };
+const overdueDels = () => { const t = todayS(); return liveDels().filter(d => Dt.isDate(d.dueDate) && d.dueDate < t && d.status !== 'delivered' && d.status !== 'review').sort((x, y) => x.dueDate.localeCompare(y.dueDate)); };
 VIEWS.overdue = () => {
   const t = todayS(), over = overdueDels(), since = Dt.addDays(t, -30);
   const late = list('deliverables').filter(d => d.status === 'delivered' && Dt.isDate(d.deliveredAt) && Dt.isDate(d.dueDate) && d.deliveredAt > d.dueDate && d.deliveredAt >= since).sort((x, y) => y.deliveredAt.localeCompare(x.deliveredAt));
@@ -532,7 +534,7 @@ VIEWS.calendar = () => {
 
 function calGrid(ym, clientId) {
   const first = pd(ym + '-01'), start = monday(first), t = todayS();
-  const dels = list('deliverables').filter(d => !clientId || d.clientId === clientId), shoots = list('shoots').filter(h => !clientId || h.clientId === clientId), meets = list('meetings').filter(m => m.status !== 'cancelled' && (!clientId || m.clientId === clientId));
+  const dels = liveDels().filter(d => !clientId || d.clientId === clientId), shoots = list('shoots').filter(h => !clientId || h.clientId === clientId), meets = list('meetings').filter(m => m.status !== 'cancelled' && (!clientId || m.clientId === clientId));
   let cells = '';
   const rows = Math.ceil((((first.getDay() + 6) % 7) + pd(monthEnd(ym)).getDate()) / 7);
   for (let i = 0; i < rows * 7; i++) {
@@ -577,12 +579,12 @@ const CT = {};
 const modelLabel = p => !p ? 'No contract yet' : p.model === 'retainer' ? `Retainer ${inr(p.retainerAmount)} / cycle` : p.model === 'flex' ? 'Free flow' : Bl.unitRate(p, 'videos') ? `Per video ${inr(Bl.unitRate(p, 'videos'))}` : 'Per item';
 CT.overview = c => {
   const ym = ui.mClient, a = ym + '-01', b = monthEnd(ym), t = todayS();
-  const mine = list('deliverables').filter(d => d.clientId === c.id && inRange(d.dueDate, a, b));
+  const mine = liveDels().filter(d => d.clientId === c.id && inRange(d.dueDate, a, b));
   const cnt = svc => { const x = mine.filter(d => Bl.delService(d) === svc); return { all: x.length, done: x.filter(d => d.status === 'delivered').length }; };
   const v = cnt('videos'), p = cnt('posts'), tv = num(c.targets && c.targets.videos), tp = num(c.targets && c.targets.posts);
-  const pipe = DSTAT.map(([k, l]) => `<div class="stat"><span class="v">${mine.filter(d => d.status === k).length}</span><span class="small mute">${l}</span></div>`).join('');
+  const pipe = DSTAT.filter(([k]) => k !== 'scrapped').map(([k, l]) => `<div class="stat"><span class="v">${mine.filter(d => d.status === k).length}</span><span class="small mute">${l}</span></div>`).join('');
   const shoots = list('shoots').filter(h => h.clientId === c.id && h.date >= t).sort((x, y) => x.date.localeCompare(y.date)).slice(0, 4);
-  const next = list('deliverables').filter(d => d.clientId === c.id && d.status !== 'delivered').sort((x, y) => (x.dueDate || '9').localeCompare(y.dueDate || '9')).slice(0, 6);
+  const next = liveDels().filter(d => d.clientId === c.id && d.status !== 'delivered').sort((x, y) => (x.dueDate || '9').localeCompare(y.dueDate || '9')).slice(0, 6);
   let fin = '';
   if (isAdmin()) {
     const pNow = periodNow(c.id), owed = invs().filter(i => i.clientId === c.id).reduce((s, i) => s + invBal(i), 0), cy = clientCycle(c.id);
@@ -623,7 +625,7 @@ const SCOPE_L = { reduce: 'Scope reduced: amount lowered', rollover: 'Scope redu
 CT.deliverables = c => {
   const ym = ui.mClient, a = ym + '-01', b = monthEnd(ym);
   const mine = list('deliverables').filter(d => d.clientId === c.id && (inRange(d.dueDate, a, b) || (!d.dueDate && ym === ymOf(new Date())))).sort((x, y) => (x.dueDate || '').localeCompare(y.dueDate || ''));
-  const box = (title, arr, empty) => `<section class="card"><div class="sec"><h3>${title}</h3><span class="small mute">${arr.filter(d => d.status === 'delivered').length}/${arr.length} delivered</span></div><div class="list">${arr.map(d => delRow(d, false)).join('') || `<div class="empty">${empty}</div>`}</div></section>`;
+  const box = (title, arr, empty) => `<section class="card"><div class="sec"><h3>${title}</h3><span class="small mute">${arr.filter(d => d.status === 'delivered').length}/${arr.filter(d => !Dv.isScrapped(d)).length} delivered</span></div><div class="list">${arr.map(d => delRow(d, false)).join('') || `<div class="empty">${empty}</div>`}</div></section>`;
   const vids = mine.filter(d => d.type === 'video'), posts = mine.filter(d => d.type === 'post'), other = mine.filter(d => d.type !== 'video' && d.type !== 'post');
   return `<div class="sec">${monthNav('mClient', ym)}${canEditAll() ? `<button class="btn navy" data-a="new-del" data-cl="${c.id}">${ico('plus')}Add deliverable</button>` : ''}</div>
   <div class="grid g2">${box('Videos / reels', vids, 'No videos this month.')}${box('Posts', posts, 'No posts this month.')}${other.length ? box('Photos and services', other, '') : ''}</div>

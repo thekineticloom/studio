@@ -3,7 +3,9 @@
 import { cycleFor, weeksIn, quotaWindow, inRange, shiftCycle, makeCycle, isDate } from './dates.js';
 import { delService, billableOf, SERVICE_L } from './billing.js';
 
-export const STATUSES = [['planned', 'Planned'], ['shooting', 'To shoot'], ['editing', 'Editing'], ['review', 'Client review'], ['delivered', 'Delivered (approved)']];
+export const STATUSES = [['planned', 'Planned'], ['shooting', 'To shoot'], ['editing', 'Editing'], ['review', 'Client review'], ['delivered', 'Delivered (approved)'], ['scrapped', 'Scrapped (client rejected)']];
+// Scrapped = dropped after the client said no. It is never billed and does not count toward quotas, schedules or overdue.
+export const isScrapped = d => d.status === 'scrapped';
 export const STATUS_L = Object.fromEntries(STATUSES);
 export const TYPES = [['video', 'Video / reel'], ['post', 'Post / carousel'], ['photo', 'Photos'], ['social_media_management', 'Social media management'], ['strategy', 'Strategy'], ['business_management', 'Business management'], ['consultancy', 'Consultancy'], ['custom', 'Other / custom']];
 export const TYPE_L = Object.fromEntries(TYPES);
@@ -23,6 +25,7 @@ export function statusPatch(d, status, { date, by = '', at = new Date().toISOStr
     p.deliveredAt = ''; p.deliveredBy = ''; p.spill = null;
     p.deliveryLog = log(d, { at, by, action: 'undelivered', date: d.deliveredAt || '', to: status });
   }
+  if (status === 'scrapped' && d.status !== 'scrapped') p.deliveryLog = log({ deliveryLog: p.deliveryLog || d.deliveryLog }, { at, by, action: 'scrapped', from: d.status || '' });
   return p;
 }
 // Patch to correct a recorded delivery date (kept auditable).
@@ -44,7 +47,7 @@ export const QTARGET = { videos: 'videos', posts: 'posts', photos: 'photos' };
 // Everything the client's cycle view needs.
 export function cycleView({ client, cycle, deliverables, basis = 'CALENDAR_CYCLE', scopeLog = [], today, anchorDay = 1 }) {
   const cycleOf = s => cycleFor(s, anchorDay);
-  const mine = deliverables.filter(d => d.clientId === client.id);
+  const mine = deliverables.filter(d => d.clientId === client.id && !isScrapped(d));
   const win = quotaWindow(cycle, basis);
   const qKey = d => quotaCycleKey(d, cycleOf);
   const quota = mine.filter(d => qKey(d) === cycle.key && billableOf(d) !== 'extra');
