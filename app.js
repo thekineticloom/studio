@@ -43,6 +43,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 
 /* ---------- icons ---------- */
 const P = {
+  late: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   cam: '<rect x="3" y="6.5" width="13" height="11" rx="2.5"/><path d="M16 11l5-3v8l-5-3"/>',
@@ -383,6 +384,7 @@ function renderNav(r) {
     ${navItem('calendar', ico('cal'), 'Calendar', r.v === 'calendar')}
     ${navItem('shoots', ico('cam'), 'All shoots', r.v === 'shoots')}
     ${navItem('meetings', ico('meet'), 'Meetings', r.v === 'meetings')}
+    ${navItem('overdue', ico('late'), 'Overdue' + (overdueDels().length ? ` (${overdueDels().length})` : ''), r.v === 'overdue')}
     ${isAdmin() ? navItem('billing', ico('bill'), 'Billing', r.v === 'billing' || r.v === 'bill') : ''}
     ${isAdmin() ? navItem('accounts', ico('money'), 'Accounts', r.v === 'accounts') : ''}
     <div class="lbl">Clients</div>
@@ -487,10 +489,26 @@ VIEWS.dashboard = () => {
     <a class="card wpcard clink" href="#weekplan"><div class="row between"><h2>Week plan</h2><span class="iconbtn round" aria-hidden="true">${ico('right')}</span></div>
       ${upcoming.length ? `<div class="wpminis">${preview}</div>${upcoming.length > 3 ? `<div class="small mute" style="margin-top:8px">+${upcoming.length - 3} more day${upcoming.length - 3 > 1 ? 's' : ''}</div>` : ''}` : `<div class="empty">Nothing scheduled this week yet.</div>`}</a>
     ${moneyCard}
-    ${overdue.length ? `<section class="card"><div class="sec"><h2>Overdue</h2><span class="small mute">${overdue.length}</span></div><div class="list">${overdue.slice(0, 8).map(d => delRow(d)).join('')}</div></section>` : ''}
+    ${overdue.length ? `<section class="card"><div class="sec"><h2>Overdue</h2><a class="small clink" href="#overdue">See all ${overdue.length}</a></div><div class="list">${overdue.slice(0, 8).map(d => delRow(d)).join('')}</div></section>` : ''}
   </div>`;
 };
 
+// Overdue = due date has passed and the item is not delivered yet (items with the client for review are not counted).
+// Nothing is stored for this: it is worked out live from each deliverable's due date and status, so delivering it clears it.
+const overdueDels = () => { const t = todayS(); return list('deliverables').filter(d => Dt.isDate(d.dueDate) && d.dueDate < t && d.status !== 'delivered' && d.status !== 'review').sort((x, y) => x.dueDate.localeCompare(y.dueDate)); };
+VIEWS.overdue = () => {
+  const t = todayS(), over = overdueDels(), since = Dt.addDays(t, -30);
+  const late = list('deliverables').filter(d => d.status === 'delivered' && Dt.isDate(d.deliveredAt) && Dt.isDate(d.dueDate) && d.deliveredAt > d.dueDate && d.deliveredAt >= since).sort((x, y) => y.deliveredAt.localeCompare(x.deliveredAt));
+  const review = list('deliverables').filter(d => Dt.isDate(d.dueDate) && d.dueDate < t && d.status === 'review').sort((x, y) => x.dueDate.localeCompare(y.dueDate));
+  const days = n => n + ' day' + (n === 1 ? '' : 's');
+  const byClient = {}; over.forEach(d => (byClient[d.clientId] = byClient[d.clientId] || []).push(d));
+  const groups = Object.entries(byClient).sort((a, b) => cName(a[0]).localeCompare(cName(b[0]))).map(([cid, ds]) => `<section class="card"><div class="sec"><h2><a class="clink" href="#c-${esc(cid)}">${esc(cName(cid))}</a></h2><span class="small mute">${ds.length} overdue</span></div><div class="list">${ds.map(d => delRow(d, false).replace('<div class="small mute">Due ', `<div class="small mute"><span style="color:var(--red)">${days(Dt.diffDays(d.dueDate, t))} late</span> · Due `)).join('')}</div></section>`).join('');
+  const simple = (d, extra) => `<div class="li"><div class="grow"><a href="#" class="clink t" data-a="edit-del" data-id="${d.id}">${esc(d.title || 'Untitled')}</a><div class="small mute">${esc(cName(d.clientId))} · Due ${fd(d.dueDate)} · ${extra}</div></div></div>`;
+  return `<div class="sec hero"><div><h1>Overdue</h1><div class="sub">${over.length ? over.length + ' not delivered past their due date' : 'Nothing overdue'}</div></div></div>
+  <div class="grid">${groups || '<section class="card empty">Nothing is overdue. Well done.</section>'}
+  ${review.length ? `<section class="card"><div class="sec"><h2>With the client for review</h2><span class="small mute">past due, not counted as overdue</span></div><div class="list">${review.map(d => simple(d, 'in review')).join('')}</div></section>` : ''}
+  ${late.length ? `<section class="card"><div class="sec"><h2>Delivered late</h2><span class="small mute">last 30 days</span></div><div class="list">${late.map(d => simple(d, `delivered ${fd(d.deliveredAt)} · ${days(Dt.diffDays(d.dueDate, d.deliveredAt))} late`)).join('')}</div></section>` : ''}</div>`;
+};
 VIEWS.weekplan = () => {
   const ws = weekStart(), a = ymd(ws), b = ymd(addDays(ws, 6)), t = todayS();
   const cards = [...Array(7)].map((_, i) => ymd(addDays(ws, i))).map(d => {
@@ -763,7 +781,7 @@ const clientOpts = () => clientsActive().map(c => [c.id, c.name]);
 // Asks once before marking Delivered (= approved by the client), then records the delivery date.
 function confirmDelivered(d, onYes, onNo) {
   openModal(`<h3>Mark “${esc(d.title || 'this item')}” as delivered?</h3><p class="small mute">Delivered means the client has approved it, even if it isn't posted yet. The delivery date is recorded and billing and accounts update.</p>
-  <div class="fld"><label for="dvDate">Delivery date</label><input id="dvDate" type="date" value="${esc(Dt.isDate(d.dueDate) && d.dueDate < todayS() ? d.dueDate : todayS())}"><span class="hint">Today (or the due date, if that has passed). Change it if it was approved on another day.</span></div>
+  <div class="fld"><label for="dvDate">Delivery date</label><input id="dvDate" type="date" value="${esc(!d.id && Dt.isDate(d.dueDate) && d.dueDate < todayS() ? d.dueDate : todayS())}"><span class="hint">${!d.id && Dt.isDate(d.dueDate) && d.dueDate < todayS() ? 'The due date, because this is a new entry for past work.' : 'Today by default.'} Change it if it was approved on another day.</span></div>
   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" id="dvNo">Cancel</button><button class="btn navy" id="dvYes">Yes, delivered</button></div>`);
   $('#dvNo').onclick = () => { closeModal(); onNo && onNo(); };
   $('#dvYes').onclick = () => { const v = $('#dvDate').value; closeModal(); onYes(Dt.isDate(v) ? v : todayS()); };
