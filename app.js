@@ -64,7 +64,8 @@ const P = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   auto: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
-  clip: '<path d="M8 4h8M9 4v3h6V4M6 6h12v15H6z"/><path d="M9 12l2 2 4-4"/>'
+  clip: '<path d="M8 4h8M9 4v3h6V4M6 6h12v15H6z"/><path d="M9 12l2 2 4-4"/>',
+  meet: '<circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9.5" r="2.5"/><path d="M3 19c.8-3.4 3.2-5 6-5s5.2 1.6 6 5M15 14.6c2.6-.4 4.8 1 5.6 4.4"/>'
 };
 const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
 
@@ -76,11 +77,11 @@ const DTYPEL = Object.fromEntries(DTYPE);
 const COLORS = [['#001C55', 'Navy'], ['#2F5BD3', 'Blue'], ['#0B0B0C', 'Black'], ['#8A6A3A', 'Bronze'], ['#5B7FA3', 'Steel'], ['#B4472B', 'Rust'], ['#3E7B5B', 'Green'], ['#7B4BA8', 'Plum']];
 const SVC = Bl.SERVICES, SVCL = Bl.SERVICE_L;
 const MEDIA = Bl.MEDIA_SERVICES;
-const BASE_COLS = ['clients', 'deliverables', 'scripts', 'shoots', 'users'];
+const BASE_COLS = ['clients', 'deliverables', 'scripts', 'shoots', 'meetings', 'users'];
 const FIN_COLS = ['fin_invoices', 'fin_terms', 'fin_settings', 'fin_expenses', 'fin_scope'];
 
 /* ---------- state ---------- */
-const S = { clients: {}, deliverables: {}, scripts: {}, shoots: {}, users: {}, fin_invoices: {}, fin_terms: {}, fin_settings: {}, fin_expenses: {}, fin_scope: {} };
+const S = { clients: {}, deliverables: {}, scripts: {}, shoots: {}, meetings: {}, users: {}, fin_invoices: {}, fin_terms: {}, fin_settings: {}, fin_expenses: {}, fin_scope: {} };
 let ME = null; let B = null; const unsubs = [];
 const isAdmin = () => Pm.can(ME, 'money');
 const canEditAll = () => Pm.can(ME, 'edit_deliverable_full');
@@ -381,6 +382,7 @@ function renderNav(r) {
     ${navItem('dashboard', ico('home'), 'Dashboard', r.v === 'dashboard')}
     ${navItem('calendar', ico('cal'), 'Calendar', r.v === 'calendar')}
     ${navItem('shoots', ico('cam'), 'All shoots', r.v === 'shoots')}
+    ${navItem('meetings', ico('meet'), 'Meetings', r.v === 'meetings')}
     ${isAdmin() ? navItem('billing', ico('bill'), 'Billing', r.v === 'billing' || r.v === 'bill') : ''}
     ${isAdmin() ? navItem('accounts', ico('money'), 'Accounts', r.v === 'accounts') : ''}
     <div class="lbl">Clients</div>
@@ -409,6 +411,14 @@ function shootRow(h, showClient = true) {
   return `<a class="li clink" href="#shoot-${h.id}"><span class="ic navy">${ico('cam')}</span><div class="grow"><div class="t">${showClient ? esc(cName(h.clientId)) : esc(h.location || 'Shoot')}</div><div class="small mute">${fdw(h.date)}${h.start ? ' · ' + timeF(h.start) + (h.end ? '–' + timeF(h.end) : '') : ''}${showClient && h.location ? ' · ' + esc(h.location) : ''}</div></div>${h.status === 'done' ? chip('done', 'Done') : p.total ? `<span class="small b num">${p.done}/${p.total} shots</span>` : ''}</a>`;
 }
 
+const MSTAT = [['planned', 'Planned'], ['done', 'Done'], ['cancelled', 'Cancelled']];
+function meetCal(m) { return gcalUrl(`Meeting · ${cName(m.clientId)}${m.title ? ': ' + m.title : ''}`, m.date, m.start, m.end, [m.attendees && 'With: ' + m.attendees, m.notes].filter(Boolean).join('\n'), m.place); }
+function meetRow(m, showClient = true) {
+  const st = m.status === 'done' ? chip('done', 'Done') : m.status === 'cancelled' ? chip('void', 'Cancelled') : '';
+  return `<div class="li"><span class="ic">${ico('meet')}</span><div class="grow"><a href="#" class="clink t" data-a="edit-meet" data-id="${m.id}">${showClient ? esc(cName(m.clientId)) + ' · ' : ''}${esc(m.title || 'Meeting')}</a><div class="small mute">${fdw(m.date)}${m.start ? ' · ' + timeF(m.start) + (m.end > m.start ? '–' + timeF(m.end) : '') : ''}${m.place ? ' · ' + esc(m.place) : ''}</div></div>
+  <span class="acts">${st}<a class="iconbtn" style="width:36px;height:36px" href="${esc(meetCal(m))}" target="_blank" rel="noopener" title="Add to Google Calendar" aria-label="Add meeting to Google Calendar">${ico('cal')}</a></span></div>`;
+}
+
 /* ---------- views ---------- */
 const VIEWS = {};
 
@@ -416,6 +426,7 @@ const VIEWS = {};
 function planItems(d) {
   const t = todayS(), dels = list('deliverables'), out = [];
   list('shoots').filter(h => h.date === d).sort((x, y) => (x.start || '').localeCompare(y.start || '')).forEach(h => out.push({ st: h.status === 'done' ? 'done' : d < t ? 'overdue' : 'soon', html: `<a class="clink" href="#shoot-${h.id}"><b>${esc(cName(h.clientId))}</b> shoot${h.start ? ' · ' + timeF(h.start) : ''}${h.location ? ' · ' + esc(h.location) : ''}</a>` }));
+  list('meetings').filter(m => m.date === d && m.status !== 'cancelled').sort((x, y) => (x.start || '').localeCompare(y.start || '')).forEach(m => out.push({ st: m.status === 'done' ? 'done' : d < t ? 'overdue' : 'soon', html: `<a href="#" class="clink" data-a="edit-meet" data-id="${m.id}"><b>${esc(cName(m.clientId))}</b> meeting${m.start ? ' · ' + timeF(m.start) : ''}${m.title ? ' · ' + esc(m.title) : ''}</a>` }));
   dels.filter(x => x.dueDate === d).forEach(x => out.push({ st: x.status === 'delivered' ? 'done' : d < t && x.status !== 'review' ? 'overdue' : 'soon', html: `<a href="#" class="clink" data-a="edit-del" data-id="${x.id}"><b>${esc(cName(x.clientId))}</b> delivery · ${esc(x.title || 'Untitled')}</a>` }));
   dels.filter(x => x.postDate === d).forEach(x => out.push({ st: x.status === 'delivered' && d <= t ? 'done' : d < t && x.status !== 'delivered' ? 'overdue' : 'soon', html: `<a href="#" class="clink" data-a="edit-del" data-id="${x.id}"><b>${esc(cName(x.clientId))}</b> goes live · ${esc(x.title || 'Untitled')}</a>` }));
   return out;
@@ -471,7 +482,7 @@ VIEWS.dashboard = () => {
   }
 
   return `<div class="sec hero"><div><h1>${ui.wOff === 0 ? 'This Week' : ui.wOff === -1 ? 'Last Week' : ui.wOff === 1 ? 'Next Week' : 'Week of ' + fd(a)}</h1><div class="sub">${fd(a)} – ${fdy(b)} · Hi ${esc(ME.name || '')}</div></div>
-  <div class="row" style="gap:6px">${canEditAll() ? `<button class="iconbtn round" data-a="new-del" aria-label="New deliverable" title="New deliverable">${ico('plus')}</button><button class="iconbtn round" data-a="new-shoot" aria-label="New shoot" title="New shoot">${ico('cam')}</button>` : ''}${weekNav()}</div></div>
+  <div class="row" style="gap:6px">${canEditAll() ? `<button class="iconbtn round" data-a="new-del" aria-label="New deliverable" title="New deliverable">${ico('plus')}</button><button class="iconbtn round" data-a="new-shoot" aria-label="New shoot" title="New shoot">${ico('cam')}</button><button class="iconbtn round" data-a="new-meet" aria-label="New client meeting" title="New client meeting">${ico('meet')}</button>` : ''}${weekNav()}</div></div>
   <div class="week">${strip}</div>
   <div class="grid g2" style="margin-top:16px">
     ${gauge('Videos', ['video'])}
@@ -514,17 +525,18 @@ VIEWS.calendar = () => {
 
 function calGrid(ym, clientId) {
   const first = pd(ym + '-01'), start = monday(first), t = todayS();
-  const dels = list('deliverables').filter(d => !clientId || d.clientId === clientId), shoots = list('shoots').filter(h => !clientId || h.clientId === clientId);
+  const dels = list('deliverables').filter(d => !clientId || d.clientId === clientId), shoots = list('shoots').filter(h => !clientId || h.clientId === clientId), meets = list('meetings').filter(m => m.status !== 'cancelled' && (!clientId || m.clientId === clientId));
   let cells = '';
   const rows = Math.ceil((((first.getDay() + 6) % 7) + pd(monthEnd(ym)).getDate()) / 7);
   for (let i = 0; i < rows * 7; i++) {
     const d = ymd(addDays(start, i));
     const ev = [...shoots.filter(h => h.date === d).map(h => `<span class="ev sh" style="--c:${esc(cColor(h.clientId))}">● Shoot${clientId ? '' : ' · ' + esc(cName(h.clientId))}</span>`),
+    ...meets.filter(m => m.date === d).map(m => `<span class="ev sh" style="--c:${esc(cColor(m.clientId))}">◆ Meeting${clientId ? '' : ' · ' + esc(cName(m.clientId))}</span>`),
     ...dels.filter(x => x.postDate === d).map(x => `<span class="ev" style="--c:${esc(cColor(x.clientId))}">${x.type === 'video' ? '▶' : '▢'} ${esc(x.title)}</span>`)];
     cells += `<button class="cell${d.slice(0, 7) !== ym ? ' out' : ''}${d === t ? ' today' : ''}" data-a="calday" data-d="${d}" data-cl="${esc(clientId || '')}"><span class="dn">${pd(d).getDate()}</span>${ev.slice(0, 3).join('')}${ev.length > 3 ? `<span class="ev more">+${ev.length - 3} more</span>` : ''}</button>`;
   }
   return `<div class="cal card"><div class="calhead">${DAYS.map(d => `<span>${d}</span>`).join('')}</div><div class="calbody">${cells}</div></div>
-  <p class="small mute">Tap a day to see it or add a post. ▶ video / reel · ▢ post · ● shoot</p>`;
+  <p class="small mute">Tap a day to see it or add a post. ▶ video / reel · ▢ post · ● shoot · ◆ meeting</p>`;
 }
 
 VIEWS.shoots = () => {
@@ -535,10 +547,18 @@ VIEWS.shoots = () => {
   <section class="card" style="margin-top:16px"><h3>Past</h3><div class="list">${past.slice(0, 30).map(h => shootRow(h)).join('') || '<div class="empty">No past shoots yet.</div>'}</div></section>`;
 };
 
+VIEWS.meetings = () => {
+  const t = todayS(), all = list('meetings').sort((x, y) => (x.date + (x.start || '')).localeCompare(y.date + (y.start || '')));
+  const up = all.filter(m => m.date >= t), past = all.filter(m => m.date < t).reverse();
+  return `<div class="sec"><div><h1>Meetings</h1><div class="mute">Client meetings, in date order</div></div>${canEditAll() ? `<button class="btn navy" data-a="new-meet">${ico('plus')}Add meeting</button>` : ''}</div>
+  <section class="card"><h3>Coming up</h3><div class="list">${up.map(m => meetRow(m)).join('') || '<div class="empty">No meetings scheduled.</div>'}</div></section>
+  <section class="card" style="margin-top:16px"><h3>Past</h3><div class="list">${past.slice(0, 30).map(m => meetRow(m)).join('') || '<div class="empty">No past meetings yet.</div>'}</div></section>`;
+};
+
 VIEWS.c = r => {
   const c = S.clients[r.id]; if (!c) return `<div class="card empty">This client was not found. <a href="#dashboard">Back to dashboard</a></div>`;
   const tab = r.tab || 'overview';
-  const tabs = [['overview', 'Overview'], ['cycle', 'Cycle'], ['deliverables', 'Deliverables'], ['calendar', 'Content calendar'], ['scripts', 'Scripts'], ['shoots', 'Shoots'], ...(isAdmin() ? [['billing', 'Billing']] : [])];
+  const tabs = [['overview', 'Overview'], ['cycle', 'Cycle'], ['deliverables', 'Deliverables'], ['calendar', 'Content calendar'], ['scripts', 'Scripts'], ['shoots', 'Shoots'], ['meetings', 'Meetings'], ...(isAdmin() ? [['billing', 'Billing']] : [])];
   const wa = waNumber(c.phone);
   const head = `<div class="sec"><div class="row"><span class="sw" style="width:18px;height:18px;border-radius:6px;background:${esc(c.color || '#001C55')}"></span><div><h1>${esc(c.name)}</h1><div class="mute small">${[c.contact, c.instagram && '@' + String(c.instagram).replace(/^@/, '')].filter(Boolean).map(esc).join(' · ')}</div></div></div>
   <div class="row">${wa ? `<a class="btn ghost sm" href="https://wa.me/${wa}" target="_blank" rel="noopener">${ico('wa')}WhatsApp</a>` : ''}${isAdmin() ? `<button class="btn ghost sm" data-a="edit-client" data-id="${c.id}">Edit client</button>` : ''}</div></div>
@@ -606,6 +626,10 @@ CT.scripts = c => {
 CT.shoots = c => {
   const all = list('shoots').filter(h => h.clientId === c.id).sort((x, y) => y.date.localeCompare(x.date));
   return `<div class="sec"><span></span>${canEditAll() ? `<button class="btn navy" data-a="new-shoot" data-cl="${c.id}">${ico('plus')}Schedule shoot</button>` : ''}</div><section class="card"><div class="list">${all.map(h => shootRow(h, false)).join('') || '<div class="empty">No shoots yet.</div>'}</div></section>`;
+};
+CT.meetings = c => {
+  const all = list('meetings').filter(m => m.clientId === c.id).sort((x, y) => y.date.localeCompare(x.date));
+  return `<div class="sec"><span></span>${canEditAll() ? `<button class="btn navy" data-a="new-meet" data-cl="${c.id}">${ico('plus')}Add meeting</button>` : ''}</div><section class="card"><div class="list">${all.map(m => meetRow(m, false)).join('') || '<div class="empty">No meetings yet.</div>'}</div></section>`;
 };
 CT.billing = c => {
   if (!isAdmin()) return '';
@@ -829,6 +853,30 @@ function saveDel(d, v, after) {
     return; // the form closes; the confirmation opens next
   }
   finish(newStatus !== d.status && d.id ? Dv.statusPatch(d, newStatus, { by: who() }) : null);
+}
+function meetForm(m, preset = {}) {
+  m = m || {};
+  if (!canEditAll()) { toast('Only partners can change meetings'); return; }
+  if (!clientsActive().length) { toast('Add a client first (Admin)'); return; }
+  const cl = m.clientId || preset.clientId || (route().v === 'c' ? route().id : '') || clientsActive()[0].id;
+  form({
+    title: m.id ? 'Edit meeting' : 'Add a client meeting', fields: [
+      { k: 'clientId', label: 'Client', type: 'select', options: clientOpts(), value: cl },
+      { k: 'title', label: 'What it is about', value: m.title, ph: 'Monthly review, new campaign…' },
+      { k: 'date', label: 'Date', type: 'date', value: m.date || preset.date || todayS(), req: true },
+      { k: 'start', label: 'Start time', type: 'time', value: m.start || (m.id ? '' : '11:00'), half: true },
+      { k: 'end', label: 'End time', type: 'time', value: m.end || (m.id ? '' : '12:00'), half: true },
+      { k: 'place', label: 'Place or call link', value: m.place, ph: 'Client office, Google Meet…' },
+      { k: 'attendees', label: 'Who is attending', value: m.attendees },
+      ...(m.id ? [{ k: 'status', label: 'Status', type: 'select', options: MSTAT, value: m.status || 'planned' }] : []),
+      { k: 'notes', label: 'Notes', type: 'textarea', value: m.notes, ph: 'Agenda, decisions, next steps…' }
+    ],
+    save: v => {
+      if (m.id) { patch('meetings', m.id, { ...v, ...stamp() }); toast('Meeting updated'); }
+      else { add('meetings', { ...v, status: 'planned', ...stamp() }); toast('Meeting added'); }
+    },
+    onDelete: m.id ? () => confirmBox('Delete this meeting?', 'Delete', () => del('meetings', m.id)) : null
+  });
 }
 function shootForm(h, preset = {}) {
   h = h || {};
@@ -1199,6 +1247,9 @@ const ACT = {
   'new-del': t => delForm(null, { clientId: t.dataset.cl }),
   'edit-del': t => delForm(S.deliverables[t.dataset.id]),
   'new-shoot': t => shootForm(null, { clientId: t.dataset.cl }),
+  'new-meet': t => meetForm(null, { clientId: t.dataset.cl }),
+  'edit-meet': t => meetForm(S.meetings[t.dataset.id]),
+  'cal-add-meet': t => { closeModal(); meetForm(null, { clientId: t.dataset.cl, date: t.dataset.d }); },
   'edit-shoot': t => shootForm(S.shoots[t.dataset.id]),
   'finish-shoot': t => { if (!canEditAll()) return; const h = S.shoots[t.dataset.id]; patch('shoots', h.id, { status: 'done', completedAt: todayS() }); let n = 0; for (const d of list('deliverables')) if (d.scriptId && (h.scriptIds || []).includes(d.scriptId) && (d.status === 'planned' || d.status === 'shooting')) { patch('deliverables', d.id, { status: 'editing' }); n++; } toast('Shoot marked done' + (n ? ` — ${n} moved to Editing` : '')); },
   'new-script': t => { if (!canEditAll()) return; const id = add('scripts', { clientId: t.dataset.cl, title: 'New script', body: '', shots: [] }); location.hash = 'script-' + id; },
@@ -1206,8 +1257,8 @@ const ACT = {
   'del-shot': t => { if (!canEditAll()) return; const s = S.scripts[t.dataset.id], shots = [...(s.shots || [])]; shots.splice(+t.dataset.i, 1); patch('scripts', s.id, { shots }); },
   calday: t => {
     const d = t.dataset.d, cl = t.dataset.cl;
-    const dels = list('deliverables').filter(x => x.postDate === d && (!cl || x.clientId === cl)), sh = list('shoots').filter(h => h.date === d && (!cl || h.clientId === cl));
-    openModal(`<div class="sec"><h2>${fdw(d)}</h2><button class="iconbtn" data-a="modal-close" aria-label="Close">✕</button></div><div class="list">${sh.map(h => shootRow(h, !cl)).join('')}${dels.map(x => delRow(x, !cl)).join('')}</div>${!sh.length && !dels.length ? '<div class="empty">Nothing on this day.</div>' : ''}${canEditAll() ? `<div class="row" style="margin-top:14px"><button class="btn navy" data-a="cal-add-del" data-d="${d}" data-cl="${esc(cl)}">${ico('plus')}Post on this day</button><button class="btn ghost" data-a="cal-add-shoot" data-d="${d}" data-cl="${esc(cl)}">${ico('cam')}Shoot on this day</button></div>` : ''}`);
+    const dels = list('deliverables').filter(x => x.postDate === d && (!cl || x.clientId === cl)), sh = list('shoots').filter(h => h.date === d && (!cl || h.clientId === cl)), mt = list('meetings').filter(m => m.date === d && (!cl || m.clientId === cl));
+    openModal(`<div class="sec"><h2>${fdw(d)}</h2><button class="iconbtn" data-a="modal-close" aria-label="Close">✕</button></div><div class="list">${sh.map(h => shootRow(h, !cl)).join('')}${mt.map(m => meetRow(m, !cl)).join('')}${dels.map(x => delRow(x, !cl)).join('')}</div>${!sh.length && !dels.length && !mt.length ? '<div class="empty">Nothing on this day.</div>' : ''}${canEditAll() ? `<div class="row" style="margin-top:14px"><button class="btn navy" data-a="cal-add-del" data-d="${d}" data-cl="${esc(cl)}">${ico('plus')}Post on this day</button><button class="btn ghost" data-a="cal-add-shoot" data-d="${d}" data-cl="${esc(cl)}">${ico('cam')}Shoot on this day</button><button class="btn ghost" data-a="cal-add-meet" data-d="${d}" data-cl="${esc(cl)}">${ico('meet')}Meeting on this day</button></div>` : ''}`);
   },
   'cal-add-del': t => { closeModal(); delForm(null, { clientId: t.dataset.cl, postDate: t.dataset.d, dueDate: ymd(addDays(pd(t.dataset.d), -1)) }); },
   'cal-add-shoot': t => { closeModal(); shootForm(null, { clientId: t.dataset.cl, date: t.dataset.d }); },
@@ -1258,7 +1309,7 @@ const ACT = {
     if (k === 'items') downloadBlob(new Blob([Ac.toCSV(Ac.itemRegister(invs(), base), Ac.ITEM_COLUMNS)], { type: 'text/csv' }), `kinetic-loom-bill-lines-${tag}.csv`);
     if (k === 'json') downloadBlob(new Blob([JSON.stringify({ exportedAt: nowISO(), currency: Bl.CURRENCY, range: { from: a, to: b }, summary: Ac.summary(invs(), exps(), a, b), ledger: Ac.ledger(invs(), exps(), base), billLines: Ac.itemRegister(invs(), base), bills: invs().filter(i => inRange(i.issueDate, a, b)), expenses: exps().filter(e => inRange(e.date, a, b)) }, null, 2)], { type: 'application/json' }), `kinetic-loom-accounts-${tag}.json`);
     toast('Downloaded'); },
-  'erase-all': () => form({ title: 'Erase all data?', fields: [{ k: 'word', label: 'Type ERASE to confirm', req: true }], saveLabel: 'Erase everything', extra: '<p class="small" style="color:var(--bad)">Deletes every client, deliverable, script, shoot, bill, expense and contract from every device. Logins and business details stay. Download a backup first.</p>', save: v => { if (v.word !== 'ERASE') { $('#fErr').textContent = 'Type ERASE in capitals.'; return false; } let n = 0; for (const c of ['clients', 'deliverables', 'scripts', 'shoots', 'fin_invoices', 'fin_terms', 'fin_expenses', 'fin_scope']) for (const id of Object.keys(S[c] || {})) { del(c, id); n++; } toast(`Erased ${n} items`); } })
+  'erase-all': () => form({ title: 'Erase all data?', fields: [{ k: 'word', label: 'Type ERASE to confirm', req: true }], saveLabel: 'Erase everything', extra: '<p class="small" style="color:var(--bad)">Deletes every client, deliverable, script, shoot, meeting, bill, expense and contract from every device. Logins and business details stay. Download a backup first.</p>', save: v => { if (v.word !== 'ERASE') { $('#fErr').textContent = 'Type ERASE in capitals.'; return false; } let n = 0; for (const c of ['clients', 'deliverables', 'scripts', 'shoots', 'meetings', 'fin_invoices', 'fin_terms', 'fin_expenses', 'fin_scope']) for (const id of Object.keys(S[c] || {})) { del(c, id); n++; } toast(`Erased ${n} items`); } })
 };
 
 document.addEventListener('click', e => {
@@ -1276,7 +1327,7 @@ document.addEventListener('change', e => {
   if (c === 'sfield') { const s = S.scripts[t.dataset.id]; if (s && s[t.dataset.f] !== t.value) patch('scripts', s.id, { [t.dataset.f]: t.value }); }
   if (c === 'shottext') { const s = S.scripts[t.dataset.id], shots = (s.shots || []).map(x => ({ ...x })); if (shots[+t.dataset.i] && shots[+t.dataset.i].text !== t.value) { shots[+t.dataset.i].text = t.value; patch('scripts', s.id, { shots }); } }
 });
-const IMPORTABLE = ['clients', 'deliverables', 'scripts', 'shoots', 'fin_invoices', 'fin_terms', 'fin_settings', 'fin_expenses', 'fin_scope'];
+const IMPORTABLE = ['clients', 'deliverables', 'scripts', 'shoots', 'meetings', 'fin_invoices', 'fin_terms', 'fin_settings', 'fin_expenses', 'fin_scope'];
 function importData(text) {
   let d; try { d = JSON.parse(text); } catch { toast('That file is not a valid data file'); return; }
   if (!d || typeof d !== 'object') { toast('That file is not a valid data file'); return; }
@@ -1291,7 +1342,7 @@ function importData(text) {
   if (!plan.length) { toast('Nothing to import in that file'); return; }
   const count = c => plan.filter(p => p[0] === c).length;
   const exist = plan.filter(([c, id]) => S[c] && S[c][id]).length;
-  const names = { clients: 'clients', deliverables: 'deliverables', scripts: 'scripts', shoots: 'shoots', fin_invoices: 'bills', fin_terms: 'contracts', fin_settings: 'business settings', fin_expenses: 'expenses', fin_scope: 'scope changes' };
+  const names = { clients: 'clients', deliverables: 'deliverables', scripts: 'scripts', shoots: 'shoots', meetings: 'meetings', fin_invoices: 'bills', fin_terms: 'contracts', fin_settings: 'business settings', fin_expenses: 'expenses', fin_scope: 'scope changes' };
   openModal(`<h2>Import this file?</h2><ul>${IMPORTABLE.filter(count).map(c => `<li>${count(c)} ${count(c) === 1 ? names[c].replace(/s$/, '') : names[c]}</li>`).join('')}</ul>${exist ? `<p class="small" style="color:var(--warn)">${exist} of these already exist and will be replaced with the file's version.</p>` : ''}${bad ? `<p class="small mute">${bad} unreadable entries will be skipped.</p>` : ''}<div class="row" style="justify-content:flex-end"><button class="btn ghost" data-a="modal-close">Cancel</button><button class="btn navy" id="impGo">Import</button></div>`);
   $('#impGo').onclick = () => { closeModal(); for (const [c, id, body] of plan) put(c, id, body); reconcileSoon(); toast(`Imported ${plan.length} items`); };
 }
