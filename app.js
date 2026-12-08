@@ -1313,14 +1313,14 @@ function showNoAccess(u) {
   $('#retry').onclick = () => location.reload();
   $('#so').onclick = () => B.signOut();
 }
-// Auto sign-out after 2 hours without use. Only happens when online, so nobody gets stuck signed out without internet.
-const IDLE_MS = 2 * 60 * 60 * 1000, IDLE_KEY = 'tkl-last-active';
+// Auto sign-out after 30 minutes without use. Only happens when online, so nobody gets stuck signed out without internet.
+const IDLE_MS = 30 * 60 * 1000, IDLE_KEY = 'tkl-last-active';
 let idleTimer = null, lastMark = 0;
 function markActive() { const n = Date.now(); if (n - lastMark > 30000) { lastMark = n; lsSet(IDLE_KEY, n); } }
 function idleCheck() {
   if (!ME) return;
   const last = Number(lsGet(IDLE_KEY)) || Date.now();
-  if (Date.now() - last > IDLE_MS && navigator.onLine) { ME = null; try { localStorage.removeItem(IDLE_KEY); } catch { } toast('Signed out after 2 hours without use'); B.signOut(); }
+  if (Date.now() - last > IDLE_MS && navigator.onLine) { ME = null; try { localStorage.removeItem(IDLE_KEY); } catch { } toast('Signed out after 30 minutes without use'); B.signOut(); }
 }
 function startIdleWatch() {
   const last = Number(lsGet(IDLE_KEY));
