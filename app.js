@@ -178,7 +178,7 @@ function applyTheme(t) {
   const b = $('#themeBtn'); if (b) { b.innerHTML = ico(t === 'dark' ? 'moon' : t === 'light' ? 'sun' : 'auto'); b.setAttribute('aria-label', 'Theme: ' + THEME_L[t] + '. Tap to change.'); b.title = 'Theme: ' + THEME_L[t]; }
   return t;
 }
-applyTheme(lsGet('tkl-theme') || 'auto');
+applyTheme('auto'); // light/dark always follows the device (user decision, 8 Dec)
 
 /* ---------- UI plumbing ---------- */
 let toastT;
@@ -1239,7 +1239,7 @@ const ACT = {
   'modal-close': closeModal,
   theme: () => { const order = ['auto', 'light', 'dark'], cur = lsGet('tkl-theme') || 'auto'; const t = applyTheme(order[(order.indexOf(cur) + 1) % 3]); toast('Theme: ' + THEME_L[t]); },
   'set-theme': t => { applyTheme(t.dataset.t); ACT.account(); },
-  account: () => openModal(`<h2>${esc(ME.name || 'Account')}</h2><p class="mute">${esc(ME.email || '')}<br>${isAdmin() ? 'Partner login: sees everything, including money.' : 'Team login: sees the schedule, updates deliverable status, name and dates.'}</p><p class="small mute">${LIVE ? 'Connected. Changes sync to every device you sign in on, and work offline too.' : 'Demo mode: data is saved on this device only.'}</p><div class="fld"><label>Appearance</label><div class="row">${['auto', 'light', 'dark'].map(k => `<button class="btn sm ${(lsGet('tkl-theme') || 'auto') === k ? 'navy' : 'ghost'}" data-a="set-theme" data-t="${k}">${ico(k === 'dark' ? 'moon' : k === 'light' ? 'sun' : 'auto')}${k === 'auto' ? 'Auto' : k === 'light' ? 'Light' : 'Dark'}</button>`).join('')}</div><span class="hint">Auto switches with your phone or laptop's light/dark setting.</span></div><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-a="modal-close">Close</button><button class="btn danger" data-a="signout">Sign out</button></div>`),
+  account: () => openModal(`<h2>${esc(ME.name || 'Account')}</h2><p class="mute">${esc(ME.email || '')}<br>${isAdmin() ? 'Partner login: sees everything, including money.' : 'Team login: sees the schedule, updates deliverable status, name and dates.'}</p><p class="small mute">${LIVE ? 'Connected. Changes sync to every device you sign in on, and work offline too.' : 'Demo mode: data is saved on this device only.'}</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-a="modal-close">Close</button><button class="btn danger" data-a="signout">Sign out</button></div>`),
   signout: () => { closeModal(); ACT['close-drawer'](); B.signOut(); },
   wnav: t => { const d = +t.dataset.d; ui.wOff = d === 0 ? 0 : ui.wOff + d; ui.day = null; render(); },
   pickday: t => { ui.focusDay = t.dataset.d; location.hash = 'weekplan'; },
@@ -1366,7 +1366,7 @@ document.addEventListener('focusout', () => setTimeout(() => { if (pending && !h
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal(); ACT['close-drawer'](); } });
 window.addEventListener('hashchange', () => { ACT['close-drawer'](); closeModal(); ui.day = null; pending = false; if (document.activeElement && $('#main').contains(document.activeElement)) document.activeElement.blur(); render(); window.scrollTo(0, 0); if (ui.focusDay) { const el = document.getElementById('wp-' + ui.focusDay); ui.focusDay = null; if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('focus'); } } });
-const net = () => { const n = $('#net'), on = navigator.onLine; n.classList.toggle('off', !on); n.lastElementChild.textContent = on ? (LIVE ? 'Synced' : 'Demo') : 'Offline'; n.title = on ? '' : 'No internet: changes are saved on this device and sync later'; };
+const net = () => { const n = $('#net'), on = navigator.onLine; n.classList.toggle('off', !on); const m = $('#meBtn'); if (m) { m.classList.toggle('off', !on); m.setAttribute('aria-label', 'Account · ' + (on ? 'online' : 'offline')); } n.lastElementChild.textContent = on ? (LIVE ? 'Synced' : 'Demo') : 'Offline'; n.title = on ? '' : 'No internet: changes are saved on this device and sync later'; };
 window.addEventListener('online', net); window.addEventListener('offline', net);
 
 /* ---------- login & start ---------- */
