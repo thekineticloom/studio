@@ -370,6 +370,8 @@ function render() {
   else html = (VIEWS[r.v] || VIEWS.dashboard)(r);
   const y = window.scrollY, same = main.dataset.view === location.hash;
   main.innerHTML = html; main.dataset.view = location.hash;
+  // Keep the chosen tab (Cycle, Shoots…) in view in the sideways tab strip instead of jumping back to the first tab.
+  main.querySelectorAll('.tabs').forEach(tb => { const c = tb.querySelector('a.cur'); if (!c) return; const a = tb.getBoundingClientRect(), b = c.getBoundingClientRect(); tb.scrollLeft += (b.left - a.left) - (a.width - b.width) / 2; });
   if (same) window.scrollTo(0, y);
   renderNav(r);
 }
