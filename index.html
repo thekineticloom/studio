@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kinetic Loom Studio</title>
-<meta name="theme-color" content="#FFEFD3">
+<meta name="theme-color" content="#05070C" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#EEF1F6" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -62,7 +63,7 @@ main{max-width:1180px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-le
 </style>
 <header class="top" id="top" hidden>
   <button class="iconbtn" data-a="drawer" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-  <a class="brand" href="#dashboard" aria-label="Dashboard"><span class="chip"><img src="logo.png" alt="The Kinetic Loom"></span></a>
+  <a class="brand" href="#dashboard" aria-label="Dashboard"><span class="chip"><img src="logo.png" alt="The Kinetic Loom" width="420" height="250"></span></a>
   <span class="sp"></span>
   <span class="pill" id="net"><span class="dot"></span><span>Online</span></span>
   <button class="me" id="meBtn" data-a="account" aria-label="Account">K</button>
@@ -182,7 +183,7 @@ select{-webkit-appearance:none;appearance:none;background-image:linear-gradient(
 .checks{display:grid;gap:8px;max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:14px;padding:8px 12px;background:var(--bg)}
 .checks label{display:flex;gap:12px;align-items:center;font-weight:500;min-height:36px}
 .checks input{width:20px;height:20px;min-height:0}
-.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 90px);transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:99px;font-weight:600;font-size:14px;z-index:60;opacity:0;transition:.25s;pointer-events:none;max-width:90vw;text-align:center}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 90px);transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:99px;font-weight:600;font-size:14px;z-index:60;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.on{opacity:1;transform:translateX(-50%)}
 </style>
 <div class="modal" id="modal" role="dialog" aria-modal="true"><div class="sheet" id="sheet"></div></div>
@@ -354,6 +355,22 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 .mrow .mv{font-family:"League Spartan",Manrope,sans-serif;font-weight:800;font-size:clamp(26px,7.5vw,34px);line-height:1.05;overflow-wrap:anywhere}
 .mrow.wide{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:16px;border-top:1px solid var(--line)}
 @media(max-width:360px){.mrows{grid-template-columns:1fr}}
+/* web interface guidelines pass (8 Dec): touch, focus, hover, numbers, overscroll */
+html{touch-action:manipulation;scroll-padding-top:96px}
+.sheet,.drawer{overscroll-behavior:contain}
+.top img,.drawer img,.lhead img{width:auto}.login .logo img{height:auto}
+.gnum,.mv,.stat .v,.gstats b,.big,.day b,.tot{font-variant-numeric:tabular-nums}
+.fld select,select.inl{color:var(--ink);background-color:var(--paper2)}
+.day:focus-visible,.dayadd button:focus-visible,.bnav a:focus-visible,.tabs a:focus-visible,.me:focus-visible,.clink:focus-visible,.cell:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.wplist a,.wpmini,.li .t{overflow-wrap:anywhere}
+@media(hover:hover){
+ .btn,.iconbtn,.tabs a,.bnav a,.day,.dayadd button,.cell,.wpcard,.nav a{transition:background-color .15s,border-color .15s,opacity .15s,filter .15s}
+ .btn:hover,.iconbtn:hover,.dayadd button:hover{filter:brightness(1.15)}
+ .btn.ghost:hover,.tabs a:hover,.cell:hover,.day:hover{border-color:color-mix(in srgb,var(--ink) 35%,var(--line))}
+ .bnav a:hover{opacity:1}
+ .wpcard:hover{border-color:color-mix(in srgb,var(--ink) 25%,var(--line))}
+ .clink:hover .t,a.clink:hover b{text-decoration:underline}
+}
 /* home */
 .hero{align-items:flex-start;margin:12px 0 20px}
 .hero h1{font-size:clamp(40px,11vw,56px);font-weight:800;letter-spacing:-1px}

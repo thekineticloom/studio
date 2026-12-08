@@ -199,7 +199,7 @@ function form({ title, fields, save, saveLabel = 'Save', onDelete, extra = '' })
     if (x.type === 'select') input = `<select id="${id}">${x.options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(val) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     else if (x.type === 'textarea') input = `<textarea id="${id}" placeholder="${esc(x.ph || '')}">${esc(val)}</textarea>`;
     else if (x.type === 'checks') input = `<div class="checks" id="${id}">${x.options.length ? x.options.map(([v, l]) => `<label><input type="checkbox" value="${esc(v)}"${(val || []).includes(v) ? ' checked' : ''}>${esc(l)}</label>`).join('') : '<span class="mute small">Nothing to pick yet.</span>'}</div>`;
-    else input = `<input id="${id}" type="${x.type || 'text'}" value="${esc(val)}" placeholder="${esc(x.ph || '')}"${x.type === 'number' ? ' inputmode="decimal" step="any"' : ''}${x.type === 'tel' ? ' inputmode="tel"' : ''}>`;
+    else input = `<input id="${id}" name="${esc(x.k)}" autocomplete="off" type="${x.type || 'text'}" value="${esc(val)}" placeholder="${esc(x.ph || '')}"${x.type === 'number' ? ' inputmode="decimal" step="any"' : ''}${x.type === 'tel' ? ' inputmode="tel"' : ''}>`;
     return `<div class="fld"><label for="${id}">${esc(x.label)}${x.req ? ' *' : ''}</label>${input}${x.hint ? `<span class="hint">${esc(x.hint)}</span>` : ''}</div>`;
   };
   const rows = []; for (let i = 0; i < fields.length; i++) { const x = fields[i]; if (x.half && fields[i + 1] && fields[i + 1].half) { rows.push(`<div class="two">${f(x)}${f(fields[i + 1])}</div>`); i++; } else rows.push(f(x)); }
@@ -379,7 +379,7 @@ function render() {
 function renderNav(r) {
   const navItem = (href, icon, label, cur) => `<a href="#${href}" class="${cur ? 'cur' : ''}">${icon}<span>${esc(label)}</span></a>`;
   const cl = clientsActive();
-  $('#drawer').innerHTML = `<div class="row between" style="padding:0 8px"><span class="brand"><span class="chip"><img src="logo.png" alt="" style="height:34px"></span></span><button class="iconbtn" data-a="close-drawer" aria-label="Close menu">✕</button></div>
+  $('#drawer').innerHTML = `<div class="row between" style="padding:0 8px"><span class="brand"><span class="chip"><img src="logo.png" alt="" width="420" height="250" style="height:34px;width:auto"></span></span><button class="iconbtn" data-a="close-drawer" aria-label="Close menu">✕</button></div>
   <div class="nav">
     <div class="lbl">Studio</div>
     ${navItem('dashboard', ico('home'), 'Dashboard', r.v === 'dashboard')}
@@ -749,7 +749,7 @@ VIEWS.bill = r => {
   return `<div class="sec noprint"><a href="#billing" class="btn ghost sm">${ico('left')}Billing</a><span class="row">${Ac.isVoid(i) ? `<button class="btn ghost sm" data-a="unvoid-bill" data-id="${i.id}">Restore</button><button class="btn danger sm" data-a="del-bill" data-id="${i.id}">Delete</button>` : `<button class="btn ghost sm" data-a="edit-bill" data-id="${i.id}">Edit</button>${Ac.isCredit(i) ? '' : `<button class="btn ghost sm" data-a="credit-note" data-id="${i.id}">Credit note</button>`}<button class="btn danger sm" data-a="void-bill" data-id="${i.id}">Void</button>`}</span></div>
   ${stale ? `<div class="card noprint" style="margin-bottom:12px"><div class="row between"><span class="small">Deliveries or scope for this cycle changed after this bill was made.</span><button class="btn navy sm" data-a="rebuild-bill" data-id="${i.id}">Update bill</button></div></div>` : ''}
   <div class="grid g2"><section class="card billdoc">
-    <div class="billtop"><span class="chip" style="background:var(--brand);border-radius:14px;padding:8px 12px"><img src="logo.png" alt="The Kinetic Loom" style="height:56px;display:block"></span><div style="text-align:right"><div class="big" style="font-size:40px">${Ac.isCredit(i) ? 'Credit Note' : 'Bill'}</div><div class="b">${esc(i.number)}</div><div class="small mute">Bill Date ${fdy(i.issueDate)}<br>Due Date ${fdy(i.dueDate)}${i.generatedAt ? `<br>Generated On ${fdy(i.generatedAt.slice(0, 10))}` : ''}</div></div></div>
+    <div class="billtop"><span class="chip" style="background:var(--brand);border-radius:14px;padding:8px 12px"><img src="logo.png" alt="The Kinetic Loom" width="420" height="250" style="height:56px;width:auto;display:block"></span><div style="text-align:right"><div class="big" style="font-size:40px">${Ac.isCredit(i) ? 'Credit Note' : 'Bill'}</div><div class="b">${esc(i.number)}</div><div class="small mute">Bill Date ${fdy(i.issueDate)}<br>Due Date ${fdy(i.dueDate)}${i.generatedAt ? `<br>Generated On ${fdy(i.generatedAt.slice(0, 10))}` : ''}</div></div></div>
     ${Ac.isVoid(i) ? `<p class="b" style="color:var(--bad)">VOID${i.voidReason ? ': ' + esc(i.voidReason) : ''}</p>` : ''}
     <div class="two" style="margin:20px 0"><div><div class="small mute">Billed By</div><div class="b">${esc(bz.name || 'The Kinetic Loom')}</div><div class="small" style="white-space:pre-line">${esc(bz.address || '')}</div>${bz.phone ? `<div class="small">${esc(bz.phone)}</div>` : ''}${T.tax && bz.gstin ? `<div class="small">GSTIN ${esc(bz.gstin)}</div>` : ''}</div><div><div class="small mute">Billed To</div><div class="b">${esc(invWho(i))}</div>${!i.clientId && i.customer && i.customer.address ? `<div class="small" style="white-space:pre-line">${esc(i.customer.address)}</div>` : ''}${invPhone(i) ? `<div class="small">${esc(invPhone(i))}</div>` : ''}${i.cycleKey && i.clientId ? `<div class="small mute">Cycle ${esc(Dt.makeCycle(i.cycleKey, anchorOf(i.clientId)).label)}</div>` : i.period ? `<div class="small mute">For ${fm(i.period)}</div>` : ''}${Ac.isCredit(i) && S.fin_invoices[i.against] ? `<div class="small mute">Against <a href="#bill-${i.against}">${esc(S.fin_invoices[i.against].number)}</a></div>` : ''}</div></div>
     ${table(extra.length ? 'Service Items' : 'Bill Items', inScope)}${table('Extra Work', extra)}
@@ -825,7 +825,7 @@ function delForm(d, preset = {}) {
       { k: 'clientId', label: 'Client', type: 'select', options: clientOpts(), value: cl },
       { k: 'type', label: 'Type', type: 'select', options: DTYPE, value: d.type || 'video', half: true },
       { k: 'status', label: 'Status', type: 'select', options: DSTAT, value: d.status || 'planned', half: true },
-      { k: 'title', label: 'Title', value: d.title, req: true, ph: 'e.g. Diwali offer reel' },
+      { k: 'title', label: 'Title', value: d.title, req: true, ph: 'e.g. Diwali offer reel…' },
       { k: 'dueDate', label: 'Due to client', type: 'date', value: d.dueDate || preset.dueDate || todayS(), half: true },
       { k: 'postDate', label: 'Goes live on Instagram', type: 'date', value: d.postDate || preset.postDate || '', half: true },
       ...(d.status === 'delivered' ? [{ k: 'deliveredAt', label: 'Delivered on (client approved)', type: 'date', value: d.deliveredAt || '', hint: 'Correct only if needed. Every change is logged.' }] : []),
@@ -903,7 +903,7 @@ function shootForm(h, preset = {}) {
       { k: 'start', label: 'Start time', type: 'time', value: h.start || '09:00', half: true },
       { k: 'end', label: 'End time', type: 'time', value: h.end || '13:00', half: true },
       { k: 'location', label: 'Location', value: h.location, ph: 'Studio, client office…' },
-      { k: 'crew', label: 'Crew', value: h.crew, ph: 'Who is coming' },
+      { k: 'crew', label: 'Crew', value: h.crew, ph: 'Who is coming…' },
       { k: 'scriptIds', label: 'Scripts to shoot', type: 'checks', options: scripts, value: h.scriptIds || [], hint: 'Their shot lists appear on the shoot page as checkboxes.' },
       { k: 'notes', label: 'Notes', type: 'textarea', value: h.notes, ph: 'Props, outfits, lenses…' }
     ],
@@ -938,7 +938,7 @@ function clientForm(c) {
       { k: 'name', label: 'Client / brand name', value: c.name, req: true, hint: 'Saved in capitals, like FUSE.' },
       { k: 'contact', label: 'Contact person', value: c.contact, half: true },
       { k: 'phone', label: 'WhatsApp number', type: 'tel', value: c.phone, half: true, ph: '98xxxxxxxx' },
-      { k: 'instagram', label: 'Instagram handle', value: c.instagram, ph: 'brandname', half: true },
+      { k: 'instagram', label: 'Instagram handle', value: c.instagram, ph: 'brandname…', half: true },
       { k: 'color', label: 'Colour tag', type: 'select', options: COLORS, value: c.color || '#001C55', half: true },
       { k: 'address', label: 'Billing address (optional)', type: 'textarea', value: c.address },
       { k: 'tv', label: 'Videos per cycle (quota)', type: 'number', value: c.targets ? c.targets.videos : '', half: true },
@@ -1018,7 +1018,7 @@ function expenseForm(e) {
       { k: 'date', label: 'Date', type: 'date', value: e.date || todayS(), req: true, half: true },
       { k: 'amount', label: 'Amount (₹)', type: 'number', value: e.amount ?? '', req: true, half: true },
       { k: 'head', label: 'Head / category', type: 'select', options: heads.map(h => [h, h]), value: e.head || 'Equipment', half: true },
-      { k: 'newHead', label: 'Or a new head', value: '', half: true, ph: 'e.g. Studio rent' },
+      { k: 'newHead', label: 'Or a new head', value: '', half: true, ph: 'e.g. Studio rent…' },
       { k: 'description', label: 'What for', value: e.description, req: true },
       { k: 'vendor', label: 'Paid to (optional)', value: e.vendor, half: true },
       { k: 'mode', label: 'Paid by', type: 'select', options: PAY_MODES, value: e.mode || 'UPI', half: true },
@@ -1283,7 +1283,7 @@ const ACT = {
   'edit-bill': t => billForm(S.fin_invoices[t.dataset.id]),
   'credit-note': t => { const i = S.fin_invoices[t.dataset.id]; if (!(invBal(i) > 0)) { toast('Nothing is owed on this bill'); return; } billForm({ billType: 'credit_note', against: i.id, clientId: i.clientId, customer: i.customer, items: [{ desc: 'Credit against ' + i.number, qty: 1, rate: invBal(i), service: 'custom' }] }, { t: 'credit_note', against: i.id }); },
   'del-bill': t => confirmBox('Delete this void bill for good?', 'Delete', () => { del('fin_invoices', t.dataset.id); location.hash = 'billing'; }),
-  'void-bill': t => { const i = S.fin_invoices[t.dataset.id]; form({ title: 'Void ' + i.number, fields: [{ k: 'reason', label: 'Why is it void?', req: true, ph: 'e.g. Raised by mistake' }], saveLabel: 'Void bill', extra: `<p class="small mute">The bill keeps its number and stays in the records, but stops counting as income or money owed. Use Edit instead if only the amount or lines are wrong.${invPaid(i) ? ' Payments on it are kept in the history; record them on the correct bill.' : ''}</p>`, save: v => { saveBill(i.id, { ...i, status: 'void', voidReason: v.reason, voidedAt: nowISO() }, 'Voided: ' + v.reason); list('fin_invoices').forEach(x => { if (x.carry && x.carry.toBill === i.id) patch('fin_invoices', x.id, { carry: { ...x.carry, toBill: '' } }); }); toast('Bill voided'); } }); },
+  'void-bill': t => { const i = S.fin_invoices[t.dataset.id]; form({ title: 'Void ' + i.number, fields: [{ k: 'reason', label: 'Why is it void?', req: true, ph: 'e.g. Raised by mistake…' }], saveLabel: 'Void bill', extra: `<p class="small mute">The bill keeps its number and stays in the records, but stops counting as income or money owed. Use Edit instead if only the amount or lines are wrong.${invPaid(i) ? ' Payments on it are kept in the history; record them on the correct bill.' : ''}</p>`, save: v => { saveBill(i.id, { ...i, status: 'void', voidReason: v.reason, voidedAt: nowISO() }, 'Voided: ' + v.reason); list('fin_invoices').forEach(x => { if (x.carry && x.carry.toBill === i.id) patch('fin_invoices', x.id, { carry: { ...x.carry, toBill: '' } }); }); toast('Bill voided'); } }); },
   'unvoid-bill': t => { const i = S.fin_invoices[t.dataset.id]; saveBill(i.id, { ...i, status: 'active', voidReason: '' }, 'Restored'); toast('Bill restored'); },
   'rebuild-bill': t => { const i = S.fin_invoices[t.dataset.id], d = cycleDraft(i.clientId, Dt.makeCycle(cycleKeyOf(i), anchorOf(i.clientId))); if (!d) return; confirmBox(`Update ${i.number} to ${inr(Bl.billTotals({ ...i, items: d.items, adjustments: d.adjustments }).total)}?`, 'Update bill', () => { saveBill(i.id, { ...i, items: d.items, adjustments: d.adjustments }, 'Updated from deliveries'); toast('Bill updated'); }); },
   'make-due': t => { const d = dueCycleBills()[+t.dataset.k]; if (d) { const id = makeCycleBill(d); toast('Bill created'); setTimeout(() => { location.hash = 'bill-' + id; }, 50); } },
@@ -1387,8 +1387,8 @@ function showLogin(msg = '') {
   for (const k of Object.keys(S)) S[k] = {};
   $('#top').hidden = true; $('#bnav').hidden = true; $('#main').hidden = true; $('#demoNote').hidden = true;
   const L = $('#login'); L.hidden = false;
-  L.innerHTML = `<div class="lcard"><div class="lhead"><img src="logo.png" alt="The Kinetic Loom"><span class="studio">Studio</span></div><p class="welcome">Welcome back.</p>
-  ${LIVE ? `<form id="loginF" class="lform"><div class="fld"><label for="lE">Email</label><input id="lE" type="email" autocomplete="username" required></div><div class="fld"><label for="lP">Password</label><input id="lP" type="password" autocomplete="current-password" required></div><p class="err" id="lErr">${esc(msg)}</p><button class="btn lmain" type="submit">Sign in</button><button class="btn lghost" type="button" id="lReset">Forgot Password?</button></form>`
+  L.innerHTML = `<div class="lcard"><div class="lhead"><img src="logo.png" alt="The Kinetic Loom" width="420" height="250"><span class="studio">Studio</span></div><p class="welcome">Welcome back.</p>
+  ${LIVE ? `<form id="loginF" class="lform"><div class="fld"><label for="lE">Email</label><input id="lE" name="email" type="email" autocomplete="username" spellcheck="false" autocapitalize="none" required></div><div class="fld"><label for="lP">Password</label><input id="lP" name="password" type="password" autocomplete="current-password" required></div><p class="err" id="lErr">${esc(msg)}</p><button class="btn lmain" type="submit">Sign in</button><button class="btn lghost" type="button" id="lReset">Forgot Password?</button></form>`
       : `<div class="lform"><p class="small" style="margin:0 0 8px">Demo mode: starts empty and saves on this device only. Try both logins to see the difference.</p><button class="btn lmain" data-demo="admin">Enter as a partner (sees money)</button><button class="btn lghost" data-demo="team">Enter as team member (no money)</button><p class="err">${esc(msg)}</p></div>`}</div>`;
   if (LIVE) {
     $('#loginF').onsubmit = async e => { e.preventDefault(); $('#lErr').textContent = 'Signing in…'; try { lsSet(IDLE_KEY, Date.now()); await B.signIn($('#lE').value.trim(), $('#lP').value); } catch (er) { $('#lErr').textContent = /network/.test(er.code || '') ? 'No internet. The first sign-in on a device needs internet.' : 'Wrong email or password.'; } };
@@ -1397,7 +1397,7 @@ function showLogin(msg = '') {
 }
 function showNoAccess(u) {
   $('#login').hidden = false; $('#top').hidden = true; $('#main').hidden = true;
-  $('#login').innerHTML = `<div class="box"><div class="logo"><img src="logo.png" alt="The Kinetic Loom"></div><div class="card"><h2>Almost there</h2><p>Your sign-in works, but a partner still needs to give you access.</p><p class="small mute">Send this code to a partner. They add it in Admin → Team logins:</p><p class="b" style="font-size:18px;word-break:break-all;background:var(--paper2);padding:12px 12px;border-radius:12px">${esc(u.uid)}</p><div class="row"><button class="btn navy" id="cpy">Copy code</button><button class="btn ghost" id="retry">I've been added</button><button class="btn ghost" id="so">Sign out</button></div></div></div>`;
+  $('#login').innerHTML = `<div class="box"><div class="logo"><img src="logo.png" alt="The Kinetic Loom" width="420" height="250"></div><div class="card"><h2>Almost there</h2><p>Your sign-in works, but a partner still needs to give you access.</p><p class="small mute">Send this code to a partner. They add it in Admin → Team logins:</p><p class="b" style="font-size:18px;word-break:break-all;background:var(--paper2);padding:12px 12px;border-radius:12px">${esc(u.uid)}</p><div class="row"><button class="btn navy" id="cpy">Copy code</button><button class="btn ghost" id="retry">I've been added</button><button class="btn ghost" id="so">Sign out</button></div></div></div>`;
   $('#cpy').onclick = async () => { try { await navigator.clipboard.writeText(u.uid); toast('Copied'); } catch { toast('Select the code and copy it'); } };
   $('#retry').onclick = () => location.reload();
   $('#so').onclick = () => B.signOut();
