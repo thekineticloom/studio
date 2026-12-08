@@ -836,7 +836,7 @@ const rateFields = (p, isNew) => [
   { k: 'chargeMinimum', label: 'Charge the minimum even if fewer are delivered?', type: 'select', options: [['no', 'No'], ['yes', 'Yes']], value: p.chargeMinimum ? 'yes' : 'no', half: true },
   { k: 'description', label: 'Line shown on the bill', value: p.description || 'Monthly retainer: social media content and management' }
 ];
-const readRate = v => ({ model: v.model, retainerAmount: num(v.retainerAmount), retainerService: v.retainerService, inScope: v.inScope || [], unitRates: { videos: num(v.r_videos), photos: num(v.r_photos), posts: num(v.r_posts), custom: num(v.r_other) }, minUnits: { videos: num(v.minVideos) }, chargeMinimum: v.chargeMinimum === 'yes', description: v.description });
+const readRate = v => ({ model: v.model, retainerAmount: num(v.retainerAmount), retainerService: v.retainerService, inScope: v.inScope || [], unitRates: { videos: num(v.r_videos), photos: num(v.r_photos), posts: num(v.r_posts), custom: num(v.r_other) }, minUnits: v.model === 'per_unit' ? { videos: num(v.minVideos) } : {}, chargeMinimum: v.model === 'per_unit' && v.chargeMinimum === 'yes', description: v.description });
 function clientForm(c) {
   c = c || {}; const tm = (c.id && S.fin_terms[c.id]) || {}, cyc = tm.cycle || {}, rv = tm.review || {};
   form({
