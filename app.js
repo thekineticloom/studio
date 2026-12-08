@@ -390,7 +390,7 @@ function renderNav(r) {
     <a href="#" data-a="signout">${ico('out')}<span>Sign out (${esc(ME.name || 'me')})</span></a>
   </div>`;
   const bi = (href, icon, label, cur) => `<a href="#${href}" class="${cur ? 'cur' : ''}">${ico(icon)}<span>${label}</span></a>`;
-  $('#bnav').innerHTML = bi('dashboard', 'home', 'Home', r.v === 'dashboard') + bi('calendar', 'cal', 'Calendar', r.v === 'calendar') + bi('shoots', 'cam', 'Shoots', r.v === 'shoots' || r.v === 'shoot') + (isAdmin() ? bi('billing', 'bill', 'Billing', r.v === 'billing' || r.v === 'bill') : '');
+  $('#bnav').innerHTML = bi('dashboard', 'home', 'Home', r.v === 'dashboard' || r.v === 'weekplan') + bi('calendar', 'cal', 'Calendar', r.v === 'calendar') + bi('shoots', 'cam', 'Shoots', r.v === 'shoots' || r.v === 'shoot') + (isAdmin() ? bi('billing', 'bill', 'Billing', r.v === 'billing' || r.v === 'bill') : '');
 }
 
 /* ---------- shared pieces ---------- */
@@ -412,33 +412,51 @@ function shootRow(h, showClient = true) {
 /* ---------- views ---------- */
 const VIEWS = {};
 
+/* Weekly plan items for one day: deliveries due, shoots, posts going live. Each gets a status: done / overdue / soon. */
+function planItems(d) {
+  const t = todayS(), dels = list('deliverables'), out = [];
+  list('shoots').filter(h => h.date === d).sort((x, y) => (x.start || '').localeCompare(y.start || '')).forEach(h => out.push({ st: h.status === 'done' ? 'done' : d < t ? 'overdue' : 'soon', html: `<a class="clink" href="#shoot-${h.id}"><b>${esc(cName(h.clientId))}</b> shoot${h.start ? ' · ' + timeF(h.start) : ''}${h.location ? ' · ' + esc(h.location) : ''}</a>` }));
+  dels.filter(x => x.dueDate === d).forEach(x => out.push({ st: x.status === 'delivered' ? 'done' : d < t && x.status !== 'review' ? 'overdue' : 'soon', html: `<a href="#" class="clink" data-a="edit-del" data-id="${x.id}"><b>${esc(cName(x.clientId))}</b> delivery · ${esc(x.title || 'Untitled')}</a>` }));
+  dels.filter(x => x.postDate === d).forEach(x => out.push({ st: x.status === 'delivered' && d <= t ? 'done' : d < t && x.status !== 'delivered' ? 'overdue' : 'soon', html: `<a href="#" class="clink" data-a="edit-del" data-id="${x.id}"><b>${esc(cName(x.clientId))}</b> goes live · ${esc(x.title || 'Untitled')}</a>` }));
+  return out;
+}
+const planState = items => !items.length ? '' : items.some(i => i.st === 'overdue') ? 'overdue' : items.every(i => i.st === 'done') ? 'done' : 'soon';
+const PLAN_L = { done: 'Completed', overdue: 'Overdue', soon: 'Coming up' };
+const weekStart = () => addDays(monday(new Date()), 7 * ui.wOff);
+const weekNav = () => `<div class="row" style="gap:6px"><button class="iconbtn" data-a="wnav" data-d="-1" aria-label="Previous week">${ico('left')}</button>${ui.wOff ? `<button class="btn ghost sm" data-a="wnav" data-d="0">Today</button>` : ''}<button class="iconbtn" data-a="wnav" data-d="1" aria-label="Next week">${ico('right')}</button></div>`;
+
 VIEWS.dashboard = () => {
-  const ws = addDays(monday(new Date()), 7 * ui.wOff), a = ymd(ws), b = ymd(addDays(ws, 6)), t = todayS();
-  const dels = list('deliverables'), due = dels.filter(d => inRange(d.dueDate, a, b)), done = due.filter(d => d.status === 'delivered');
-  const shootsW = list('shoots').filter(h => inRange(h.date, a, b)).sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start));
-  const postsW = dels.filter(d => inRange(d.postDate, a, b));
-  const overdue = dels.filter(d => d.dueDate && d.dueDate < t && d.status !== 'delivered' && d.status !== 'review').sort((x, y) => x.dueDate.localeCompare(y.dueDate));
-  const pct = due.length ? Math.round(done.length / due.length * 100) : 0;
-  const R = 52, C = 2 * Math.PI * R, arc = C * 0.75, fill = arc * (due.length ? done.length / due.length : 0);
+  const ws = weekStart(), a = ymd(ws), b = ymd(addDays(ws, 6)), t = todayS();
+  const dels = list('deliverables'), shootsAll = list('shoots');
   const strip = [...Array(7)].map((_, i) => {
-    const d = ymd(addDays(ws, i)), n = dels.filter(x => x.dueDate === d && x.status !== 'delivered').length + list('shoots').filter(h => h.date === d).length;
-    return `<button class="day${d === t ? ' today' : ''}${ui.day === d ? ' sel' : ''}" data-a="pickday" data-d="${d}"><span class="small">${DAYS[i]}</span><b>${pd(d).getDate()}</b><span class="dots">${'<i></i>'.repeat(Math.min(n, 4))}</span></button>`;
+    const d = ymd(addDays(ws, i)), st = planState(planItems(d));
+    return `<button class="day${d === t ? ' today' : ''}" data-a="pickday" data-d="${d}" aria-label="${fdw(d)}${st ? ', ' + PLAN_L[st] : ''}"><span class="dn">${DAYS[i]}</span><b>${pd(d).getDate()}</b><span class="pdot ${st}"></span></button>`;
   }).join('');
-  const days = ui.day && inRange(ui.day, a, b) ? [ui.day] : [...Array(7)].map((_, i) => ymd(addDays(ws, i)));
-  const agenda = days.map(d => {
-    const items = [
-      ...list('shoots').filter(h => h.date === d).map(h => shootRow(h)),
-      ...dels.filter(x => x.dueDate === d).map(x => delRow(x)),
-      ...dels.filter(x => x.postDate === d && x.dueDate !== d).map(x => `<div class="li"><span class="ic">${ico('post')}</span><div class="grow"><a href="#" class="clink t" data-a="edit-del" data-id="${x.id}">${esc(x.title)}</a><div class="small mute">${esc(cName(x.clientId))} · goes live on Instagram</div></div>${chip(x.status, DSTATL[x.status] || '')}</div>`)
-    ];
-    return items.length ? `<div class="dayhead">${fdw(d)}${d === t ? ' · Today' : ''}</div><div class="list">${items.join('')}</div>` : (days.length === 1 ? `<div class="empty">Nothing on ${fdw(d)}.</div>` : '');
-  }).join('') || `<div class="empty">Nothing scheduled this week yet.</div>`;
+  // Which media type a shoot is for: from the deliverables linked to its scripts (unlinked shoots count as video shoots).
+  const shootTypes = h => { const ids = h.scriptIds || []; const ts = dels.filter(d => d.scriptId && ids.includes(d.scriptId)).map(d => d.type); return ts.length ? ts : ['video']; };
+  const R = 52, C = 2 * Math.PI * R, arc = C * 0.75;
+  const gauge = (label, types) => {
+    const due = dels.filter(d => types.includes(d.type) && inRange(d.dueDate, a, b)), done = due.filter(d => d.status === 'delivered');
+    const pct = due.length ? Math.round(done.length / due.length * 100) : 0, fill = arc * (due.length ? done.length / due.length : 0);
+    const shoots = shootsAll.filter(h => inRange(h.date, a, b) && shootTypes(h).some(x => types.includes(x))).length;
+    const live = dels.filter(d => types.includes(d.type) && inRange(d.postDate, a, b)).length;
+    const over = dels.filter(d => types.includes(d.type) && d.dueDate && d.dueDate < t && d.status !== 'delivered' && d.status !== 'review').length;
+    return `<section class="card gcard"><div class="row between"><span class="b">Deliveries ${label}</span><span class="small mute">Mon–Sun</span></div>
+      <div class="gbody"><div class="ringwrap"><svg viewBox="0 0 140 120" class="ring" role="img" aria-label="${done.length} of ${due.length} delivered">
+        <circle cx="70" cy="66" r="${R}" fill="none" stroke="var(--track)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${arc} ${C}" transform="rotate(135 70 66)"/>
+        ${fill > 0 ? `<circle cx="70" cy="66" r="${R}" fill="none" stroke="var(--ink)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${fill} ${C}" transform="rotate(135 70 66)"/>` : ''}</svg>
+        <div class="ringtxt"><span class="gnum">${done.length}<span>/${due.length}</span></span><span class="tiny mute">delivered · ${pct}%</span></div></div>
+      <div class="gstats"><div><b>${shoots}</b><span>Shoots</span></div><div><b>${live}</b><span>Going Live</span></div><div><b${over ? ' style="color:var(--red)"' : ''}>${over}</b><span>Overdue</span></div></div></div></section>`;
+  };
+  const days = [...Array(7)].map((_, i) => ymd(addDays(ws, i)));
+  const upcoming = days.map(d => ({ d, items: planItems(d) })).filter(x => x.items.length);
+  const preview = upcoming.slice(0, 3).map(x => `<div class="wpmini"><span class="pdot ${planState(x.items)}"></span><span class="b">${fd(x.d)}</span><span class="mute">${DAYS[(pd(x.d).getDay() + 6) % 7]} · ${x.items.length} item${x.items.length > 1 ? 's' : ''}</span></div>`).join('');
+  const overdue = dels.filter(d => d.dueDate && d.dueDate < t && d.status !== 'delivered' && d.status !== 'review').sort((x, y) => x.dueDate.localeCompare(y.dueDate));
   const perClient = clientsActive().map(c => {
-    const mine = due.filter(d => d.clientId === c.id); if (!mine.length) return '';
+    const mine = dels.filter(d => d.clientId === c.id && inRange(d.dueDate, a, b)); if (!mine.length) return '';
     const dn = mine.filter(d => d.status === 'delivered').length;
     return `<a class="li clink" href="#c-${c.id}"><span class="sw" style="background:${esc(c.color || '#001C55')}"></span><div class="grow"><div class="row between"><span class="t">${esc(c.name)}</span><span class="small b num">${dn}/${mine.length}</span></div>${bar(dn, mine.length)}</div></a>`;
   }).join('') || `<div class="empty">No deliveries due this week.</div>`;
-
   let moneyCard = '';
   if (isAdmin()) {
     const m = money(ui.mMoney), dueN = dueCycleBills().length;
@@ -452,20 +470,15 @@ VIEWS.dashboard = () => {
     <div class="row between"><span class="small mute">${dueN ? `${dueN} cycle bill${dueN > 1 ? 's are' : ' is'} due to be created and sent.` : 'No cycle bills waiting.'}</span><span class="row"><a class="btn sm ghost" href="#accounts">Accounts</a><a class="btn sm ${dueN ? 'navy' : 'ghost'}" href="#billing">Open billing</a></span></div></section>`;
   }
 
-  return `<div class="sec"><div><h1>${ui.wOff === 0 ? 'This week' : ui.wOff === -1 ? 'Last week' : ui.wOff === 1 ? 'Next week' : 'Week of ' + fd(a)}</h1><div class="mute">${fd(a)} – ${fdy(b)} · Hi ${esc(ME.name || '')}</div></div>
-  <div class="row" style="gap:6px"><button class="iconbtn" data-a="wnav" data-d="-1" aria-label="Previous week">${ico('left')}</button>${ui.wOff ? `<button class="btn ghost sm" data-a="wnav" data-d="0">Today</button>` : ''}<button class="iconbtn" data-a="wnav" data-d="1" aria-label="Next week">${ico('right')}</button></div></div>
+  return `<div class="sec hero"><div><h1>${ui.wOff === 0 ? 'This Week' : ui.wOff === -1 ? 'Last Week' : ui.wOff === 1 ? 'Next Week' : 'Week of ' + fd(a)}</h1><div class="sub">${fd(a)} – ${fdy(b)} · Hi ${esc(ME.name || '')}</div></div>
+  <div class="row" style="gap:6px">${canEditAll() ? `<button class="iconbtn round" data-a="new-del" aria-label="New deliverable" title="New deliverable">${ico('plus')}</button><button class="iconbtn round" data-a="new-shoot" aria-label="New shoot" title="New shoot">${ico('cam')}</button>` : ''}${weekNav()}</div></div>
   <div class="week">${strip}</div>
   <div class="grid g2" style="margin-top:16px">
-    <section class="slate"><div class="row between"><span class="b">Deliveries</span><span class="small mute">Mon–Sun</span></div>
-      <div class="ringwrap"><svg viewBox="0 0 140 120" class="ring" role="img" aria-label="${done.length} of ${due.length} delivered">
-        <circle cx="70" cy="66" r="${R}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${arc} ${C}" transform="rotate(135 70 66)"/>
-        ${fill > 0 ? `<circle cx="70" cy="66" r="${R}" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-dasharray="${fill} ${C}" transform="rotate(135 70 66)"/>` : ''}</svg>
-        <div class="ringtxt"><span class="big">${done.length}<span style="opacity:.5;font-size:.6em">/${due.length}</span></span><span class="small mute">delivered · ${pct}%</span></div></div>
-      <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="stat"><span class="v">${shootsW.length}</span><span class="small mute">shoots</span></div><div class="stat"><span class="v">${postsW.length}</span><span class="small mute">going live</span></div><div class="stat"><span class="v" style="color:${overdue.length ? '#FF9C8F' : 'inherit'}">${overdue.length}</span><span class="small mute">overdue</span></div></div>
-      ${canEditAll() ? `<div class="row" style="margin-top:16px"><button class="btn light sm" data-a="new-del">${ico('plus')}Deliverable</button><button class="btn sm out" data-a="new-shoot">${ico('cam')}Shoot</button></div>` : ''}
-    </section>
-    <section class="card"><div class="sec"><h2>${ui.day && inRange(ui.day, a, b) ? fdw(ui.day) : 'Week plan'}</h2>${ui.day ? `<button class="btn ghost sm" data-a="pickday" data-d="">Whole week</button>` : ''}</div>${agenda}</section>
+    ${gauge('Videos', ['video'])}
+    ${gauge('Posts', ['post'])}
   </div>
+  <a class="card wpcard clink" href="#weekplan" style="margin-top:16px"><div class="row between"><h2>Week plan</h2><span class="iconbtn round" aria-hidden="true">${ico('right')}</span></div>
+    ${upcoming.length ? `<div class="wpminis">${preview}</div>${upcoming.length > 3 ? `<div class="small mute" style="margin-top:8px">+${upcoming.length - 3} more day${upcoming.length - 3 > 1 ? 's' : ''}</div>` : ''}` : `<div class="empty">Nothing scheduled this week yet.</div>`}</a>
   <div class="grid g2" style="margin-top:16px">
     ${moneyCard}
     ${(() => { const ym = ymOf(new Date()), a0 = ym + '-01', b0 = monthEnd(ym); const rows = clientsActive().map(c => {
@@ -478,6 +491,19 @@ VIEWS.dashboard = () => {
     <section class="card"><div class="sec"><h2>By client</h2><span class="small mute">delivered this week</span></div><div class="list">${perClient}</div></section>
     ${overdue.length ? `<section class="card"><div class="sec"><h2>Overdue</h2><span class="small mute">${overdue.length}</span></div><div class="list">${overdue.slice(0, 8).map(d => delRow(d)).join('')}</div></section>` : ''}
   </div>`;
+};
+
+VIEWS.weekplan = () => {
+  const ws = weekStart(), a = ymd(ws), b = ymd(addDays(ws, 6)), t = todayS();
+  const cards = [...Array(7)].map((_, i) => ymd(addDays(ws, i))).map(d => {
+    const items = planItems(d); if (!items.length) return '';
+    const st = planState(items);
+    return `<section class="card wpday${d === t ? ' today' : ''}" id="wp-${d}"><div class="row between"><div><span class="b">${fd(d)}</span> <span class="mute">${DAYS[(pd(d).getDay() + 6) % 7]}${d === t ? ' · Today' : ''}</span></div><span class="pdot big ${st}" title="${PLAN_L[st]}" aria-label="${PLAN_L[st]}"></span></div>
+      <ul class="wplist">${items.map(x => `<li><span class="pdot ${x.st}" title="${PLAN_L[x.st]}"></span><span>${x.html}</span></li>`).join('')}</ul></section>`;
+  }).join('');
+  return `<div class="sec hero"><div><h1>Weekly Plan</h1><div class="sub">${fd(a)} – ${fdy(b)}</div></div>${weekNav()}</div>
+  <div class="legend"><span><i class="pdot done"></i>Completed</span><span><i class="pdot soon"></i>Coming up</span><span><i class="pdot overdue"></i>Overdue</span></div>
+  <div class="grid wpgrid">${cards || '<section class="card empty">Nothing scheduled this week yet.</section>'}</div>`;
 };
 
 VIEWS.calendar = () => {
@@ -1168,7 +1194,7 @@ const ACT = {
   account: () => openModal(`<h2>${esc(ME.name || 'Account')}</h2><p class="mute">${esc(ME.email || '')}<br>${isAdmin() ? 'Partner login: sees everything, including money.' : 'Team login: sees the schedule, updates deliverable status, name and dates.'}</p><p class="small mute">${LIVE ? 'Connected. Changes sync to every device you sign in on, and work offline too.' : 'Demo mode: data is saved on this device only.'}</p><div class="fld"><label>Appearance</label><div class="row">${['auto', 'light', 'dark'].map(k => `<button class="btn sm ${(lsGet('tkl-theme') || 'auto') === k ? 'navy' : 'ghost'}" data-a="set-theme" data-t="${k}">${ico(k === 'dark' ? 'moon' : k === 'light' ? 'sun' : 'auto')}${k === 'auto' ? 'Auto' : k === 'light' ? 'Light' : 'Dark'}</button>`).join('')}</div><span class="hint">Auto switches with your phone or laptop's light/dark setting.</span></div><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-a="modal-close">Close</button><button class="btn danger" data-a="signout">Sign out</button></div>`),
   signout: () => { closeModal(); ACT['close-drawer'](); B.signOut(); },
   wnav: t => { const d = +t.dataset.d; ui.wOff = d === 0 ? 0 : ui.wOff + d; ui.day = null; render(); },
-  pickday: t => { ui.day = t.dataset.d && ui.day !== t.dataset.d ? t.dataset.d : null; render(); },
+  pickday: t => { ui.focusDay = t.dataset.d; location.hash = 'weekplan'; },
   mnav: t => { ui[t.dataset.k] = addMonths(ui[t.dataset.k], +t.dataset.d); render(); },
   'new-del': t => delForm(null, { clientId: t.dataset.cl }),
   'edit-del': t => delForm(S.deliverables[t.dataset.id]),
@@ -1288,7 +1314,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('focusout', () => setTimeout(() => { if (pending && !holding()) render(); }, 0));
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal(); ACT['close-drawer'](); } });
-window.addEventListener('hashchange', () => { ACT['close-drawer'](); closeModal(); ui.day = null; pending = false; if (document.activeElement && $('#main').contains(document.activeElement)) document.activeElement.blur(); render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { ACT['close-drawer'](); closeModal(); ui.day = null; pending = false; if (document.activeElement && $('#main').contains(document.activeElement)) document.activeElement.blur(); render(); window.scrollTo(0, 0); if (ui.focusDay) { const el = document.getElementById('wp-' + ui.focusDay); ui.focusDay = null; if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('focus'); } } });
 const net = () => { const n = $('#net'), on = navigator.onLine; n.classList.toggle('off', !on); n.lastElementChild.textContent = on ? (LIVE ? 'Synced' : 'Demo') : 'Offline'; n.title = on ? '' : 'No internet: changes are saved on this device and sync later'; };
 window.addEventListener('online', net); window.addEventListener('offline', net);
 
