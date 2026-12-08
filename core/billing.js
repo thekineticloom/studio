@@ -97,7 +97,8 @@ export function billTotals(inv, carriedBalances = 0) {
   const reference = round2(items.reduce((s, x) => s + lineRef(x), 0));
   const adjustments = round2((inv.adjustments || []).reduce((s, a) => s + num(a.amount), 0));
   let goodwill = 0;
-  if (inv.billType === 'goodwill' && inv.promised !== '' && inv.promised != null) goodwill = round2(num(inv.promised) - (subtotal + adjustments));
+  // Agreed total: a goodwill bill, or a cycle bill sold as a bundle price. The gap to the listed lines is shown as one adjustment.
+  if ((inv.billType === 'goodwill' || inv.billType === 'retainer' || inv.billType === 'per_unit') && inv.promised !== '' && inv.promised != null) goodwill = round2(num(inv.promised) - (subtotal + adjustments));
   const taxable = round2(subtotal + adjustments + goodwill);
   const tax = inv.tax && inv.tax.enabled ? round2(taxable * num(inv.tax.rate) / 100) : 0;
   const total = round2(taxable + tax);
