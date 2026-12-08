@@ -463,11 +463,6 @@ VIEWS.dashboard = () => {
   const upcoming = days.map(d => ({ d, items: planItems(d) })).filter(x => x.items.length);
   const preview = upcoming.slice(0, 3).map(x => `<div class="wpmini"><span class="pdot ${planState(x.items)}"></span><span class="b">${fd(x.d)}</span><span class="mute">${DAYS[(pd(x.d).getDay() + 6) % 7]} · ${x.items.length} item${x.items.length > 1 ? 's' : ''}</span></div>`).join('');
   const overdue = dels.filter(d => d.dueDate && d.dueDate < t && d.status !== 'delivered' && d.status !== 'review').sort((x, y) => x.dueDate.localeCompare(y.dueDate));
-  const perClient = clientsActive().map(c => {
-    const mine = dels.filter(d => d.clientId === c.id && inRange(d.dueDate, a, b)); if (!mine.length) return '';
-    const dn = mine.filter(d => d.status === 'delivered').length;
-    return `<a class="li clink" href="#c-${c.id}"><span class="sw" style="background:${esc(c.color || '#001C55')}"></span><div class="grow"><div class="row between"><span class="t">${esc(c.name)}</span><span class="small b num">${dn}/${mine.length}</span></div>${bar(dn, mine.length)}</div></a>`;
-  }).join('') || `<div class="empty">No deliveries due this week.</div>`;
   let moneyCard = '';
   if (isAdmin()) {
     const m = money(ui.mMoney), dueN = dueCycleBills().length;
@@ -488,18 +483,10 @@ VIEWS.dashboard = () => {
     ${gauge('Videos', ['video'])}
     ${gauge('Posts', ['post'])}
   </div>
-  <a class="card wpcard clink" href="#weekplan" style="margin-top:16px"><div class="row between"><h2>Week plan</h2><span class="iconbtn round" aria-hidden="true">${ico('right')}</span></div>
-    ${upcoming.length ? `<div class="wpminis">${preview}</div>${upcoming.length > 3 ? `<div class="small mute" style="margin-top:8px">+${upcoming.length - 3} more day${upcoming.length - 3 > 1 ? 's' : ''}</div>` : ''}` : `<div class="empty">Nothing scheduled this week yet.</div>`}</a>
-  <div class="grid g2" style="margin-top:16px">
+  <div class="grid homegrid">
+    <a class="card wpcard clink" href="#weekplan"><div class="row between"><h2>Week plan</h2><span class="iconbtn round" aria-hidden="true">${ico('right')}</span></div>
+      ${upcoming.length ? `<div class="wpminis">${preview}</div>${upcoming.length > 3 ? `<div class="small mute" style="margin-top:8px">+${upcoming.length - 3} more day${upcoming.length - 3 > 1 ? 's' : ''}</div>` : ''}` : `<div class="empty">Nothing scheduled this week yet.</div>`}</a>
     ${moneyCard}
-    ${(() => { const ym = ymOf(new Date()), a0 = ym + '-01', b0 = monthEnd(ym); const rows = clientsActive().map(c => {
-        const ds = list('deliverables').filter(d => d.clientId === c.id && inRange(d.status === 'delivered' ? (d.deliveredAt || d.dueDate) : d.dueDate, a0, b0));
-        const vd = ds.filter(d => d.type === 'video' && d.status === 'delivered').length, va = ds.filter(d => d.type === 'video').length, pdn = ds.filter(d => d.type === 'post' && d.status === 'delivered').length, pa = ds.filter(d => d.type === 'post').length;
-        let money = '';
-        if (isAdmin()) { const invs = list('fin_invoices').filter(i => i.clientId === c.id && !Ac.isVoid(i) && !Ac.isCredit(i)); const billed = invs.filter(i => inRange(i.issueDate, a0, b0)).reduce((s, i) => s + invTotal(i), 0); const recv = invs.reduce((s, i) => s + (i.payments || []).filter(p => inRange(p.date, a0, b0)).reduce((t, p) => t + num(p.amount), 0), 0); const owed = invs.reduce((s, i) => s + invBal(i), 0); money = `<div class="small mute">Billed ${inr(billed)} · received ${inr(recv)}${owed ? ` · <span style="color:var(--bad)">owes ${inr(owed)}</span>` : ''}</div>`; }
-        return `<a class="li clink" href="#c-${c.id}"><span class="sw" style="background:${esc(c.color || '#001C55')}"></span><div class="grow"><div class="t">${esc(c.name)}</div><div class="small mute">${(() => { const p0 = Bl.periodsOf(termsOf(c.id))[0]; if (p0 && p0.from > monthEnd(ym) && !ds.length) return 'Starts ' + fdy(p0.from); const tv = va || num(c.targets && c.targets.videos), tp = pa || num(c.targets && c.targets.posts); return (tv ? `Videos ${vd}/${tv}` : `${vd} video${vd === 1 ? '' : 's'} delivered`) + (tp ? ` · posts ${pdn}/${tp}` : ''); })()}</div>${money}</div></a>`; }).join('');
-      return `<section class="card"><div class="sec"><h2>Clients this month</h2><span class="small mute">${fm(ym)}</span></div><div class="list">${rows || '<div class="empty">No clients yet.</div>'}</div></section>`; })()}
-    <section class="card"><div class="sec"><h2>By client</h2><span class="small mute">delivered this week</span></div><div class="list">${perClient}</div></section>
     ${overdue.length ? `<section class="card"><div class="sec"><h2>Overdue</h2><span class="small mute">${overdue.length}</span></div><div class="list">${overdue.slice(0, 8).map(d => delRow(d)).join('')}</div></section>` : ''}
   </div>`;
 };
